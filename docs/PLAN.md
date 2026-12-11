@@ -22,6 +22,7 @@ that finishes the step.
 | Paper | Plain paper (fine grain) and squared school notebook paper (faint 5 mm squares). |
 | Neatness | A slider from ruler-precise to loose sketch (hand wobble, overshoot, small gaps). |
 | Shading | Hatching, cross-hatching (tone = number of layers and density), smudged tone. |
+| View range | The 2D canvas shows exactly `scene.view` (x and y scales may differ). The app makes the scales equal when it first shows a scene and on "Reset view" / "Equal scale"; resizing keeps the scale and reveals more or less of the plane. |
 | Painting engine | Copy Vanbot's `packages/paint` into `packages/pencil`, noting the source commit (`bluedragon-ctrl/vanbot@5bfa49874e716e32a34ef820bf4c972a1403d901`). Free to tune it for graphs. |
 
 ## Architecture
@@ -96,7 +97,7 @@ gives the same picture, in the browser and in Node.
   *Done when:* unit tests cover `x^2`, `1/x`, `tan(x)`, `sqrt(x)`, `ln(x)`, `sin(50x)`, invalid input.
 - [x] **4. Clean 2D renderer** – axes, ticks, numbers, grid, functions on a canvas; the app shows a fixed example scene.
   *Done when:* reference image test and a screenshot.
-- [ ] **5. App UI v1** – function list (add, edit, remove, colour, show/hide), view ranges, pan and zoom (mouse and touch), inline expression errors.
+- [x] **5. App UI v1** – function list (add, edit, remove, colour, show/hide), view ranges, pan and zoom (mouse and touch), inline expression errors.
   *Done when:* works on desktop and phone; UI tests for the function list.
 - [ ] **6. Pencil look** – `packages/sketch`: geometry → strokes; ruler-straight axes, hand-drawn curves, neatness slider, coloured pencils, plain and squared notebook paper; pencil rendering in a Web Worker; clean ↔ pencil switch (auto-switch after interaction); PNG export.
   *Done when:* pencil reference images at three neatness levels; no stutter while dragging.

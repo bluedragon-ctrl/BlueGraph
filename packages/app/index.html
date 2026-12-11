@@ -2,27 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>BlueGraph</title>
-    <style>
-      html,
-      body {
-        margin: 0;
-        height: 100%;
-        overflow: hidden;
-        background: #fffefb;
-      }
-      #app {
-        position: fixed;
-        inset: 0;
-      }
-      canvas {
-        display: block;
-      }
-    </style>
   </head>
   <body>
-    <main id="app"></main>
+    <div class="layout">
+      <aside id="panel" class="panel">
+        <h1 class="app-title">BlueGraph</h1>
+      </aside>
+      <main id="graph" class="graph"></main>
+    </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

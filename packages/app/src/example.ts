@@ -1,6 +1,6 @@
 import { parseScene, type Scene } from "@bluegraph/core";
 
-/** The fixed example scene shown until the function list arrives (step 5). */
+/** The scene the app starts with. */
 export function exampleScene(): Scene {
   const parsed = parseScene({
     view: { xMin: -10, xMax: 10, yMin: -7, yMax: 7 },

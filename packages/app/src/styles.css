@@ -1,0 +1,345 @@
+:root {
+  --paper: #fffefb;
+  --panel: #f6f4ee;
+  --line: #dcd8cc;
+  --ink: #2b2b2b;
+  --muted: #6b6759;
+  --accent: #1f5fbf;
+  --error: #b3261e;
+  --error-bg: #fdecea;
+  --radius: 8px;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--paper);
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+/* --- layout: side panel on wide screens, graph above the panel on phones --- */
+
+.layout {
+  display: grid;
+  grid-template-columns: 320px 1fr;
+  height: 100vh;
+  height: 100dvh;
+}
+
+.panel {
+  grid-column: 1;
+  grid-row: 1;
+  overflow-y: auto;
+  background: var(--panel);
+  border-right: 1px solid var(--line);
+  padding: 12px 14px calc(16px + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.graph {
+  grid-column: 2;
+  grid-row: 1;
+  position: relative;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+}
+
+.graph-canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+.graph-canvas.is-dragging {
+  cursor: grabbing;
+}
+
+.app-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--accent);
+  letter-spacing: 0.01em;
+}
+
+@media (max-width: 719px) {
+  .layout {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(0, 1fr) auto;
+  }
+  .graph {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .panel {
+    grid-column: 1;
+    grid-row: 2;
+    max-height: 45dvh;
+    border-right: 0;
+    border-top: 1px solid var(--line);
+    padding: 10px 12px calc(12px + env(safe-area-inset-bottom));
+    gap: 12px;
+  }
+  .app-title {
+    display: none;
+  }
+}
+
+/* --- function list --- */
+
+.fn-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.fn {
+  --fn-color: var(--accent);
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  align-items: start;
+  gap: 6px;
+  padding: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--fn-color);
+  border-radius: var(--radius);
+}
+
+.fn.is-hidden {
+  border-left-style: dashed;
+}
+
+.fn.is-hidden .fn-field {
+  opacity: 0.55;
+}
+
+.fn-visible {
+  width: 20px;
+  height: 20px;
+  margin: 8px 2px 0 4px;
+  accent-color: var(--fn-color);
+  cursor: pointer;
+}
+
+.fn-color {
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.fn-color::-webkit-color-swatch-wrapper {
+  padding: 3px;
+}
+
+.fn-color::-webkit-color-swatch {
+  border: 0;
+  border-radius: 4px;
+}
+
+.fn-main {
+  min-width: 0;
+}
+
+.fn-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  padding: 0 8px;
+}
+
+.fn-field:focus-within {
+  border-color: var(--fn-color);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--fn-color) 25%, transparent);
+}
+
+.fn.has-error .fn-field {
+  border-color: var(--error);
+}
+
+.fn-prefix {
+  color: var(--muted);
+  font-style: italic;
+  white-space: nowrap;
+}
+
+.fn-expr {
+  flex: 1;
+  min-width: 0;
+  height: 34px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 16px; /* 16px stops iOS from zooming into the field */
+}
+
+.fn-error {
+  margin: 4px 0 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--error-bg);
+  color: var(--error);
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.fn-error-source {
+  display: block;
+  margin-top: 2px;
+  color: var(--ink);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.fn-error-range {
+  background: none;
+  color: var(--error);
+  font-weight: 700;
+  text-decoration: underline wavy var(--error);
+  text-underline-offset: 3px;
+}
+
+.fn-error-caret {
+  background: none;
+  border-left: 2px solid var(--error);
+  margin-left: 1px;
+}
+
+.fn-remove {
+  width: 32px;
+  height: 32px;
+  margin-top: 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.fn-remove:hover,
+.fn-remove:focus-visible {
+  background: var(--error-bg);
+  color: var(--error);
+}
+
+.fn-add,
+.range-buttons button {
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.fn-add {
+  width: 100%;
+  border-style: dashed;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.fn-add:hover,
+.range-buttons button:hover {
+  border-color: var(--accent);
+}
+
+/* --- view ranges --- */
+
+.view-ranges {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.range-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.range-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.range-axis {
+  width: 14px;
+  font-style: italic;
+  font-weight: 600;
+}
+
+.range-dash {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.range-input {
+  width: 72px;
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font-size: 16px;
+  text-align: right;
+}
+
+.range-input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.range-error {
+  margin: 0;
+  color: var(--error);
+  font-size: 13px;
+}
+
+.range-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.fn-expr:focus-visible {
+  outline: none;
+}

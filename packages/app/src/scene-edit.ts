@@ -1,0 +1,81 @@
+/**
+ * Pure edits of the scene document. Every UI action goes through one of these
+ * and gets a new scene back; the old one is left untouched.
+ */
+import type { FunctionItem, Item, Scene, View } from "@bluegraph/core";
+
+/** Coloured pencils for new functions, used in this order. */
+export const PENCIL_COLORS: readonly string[] = [
+  "#1f5fbf", // blue
+  "#c0392b", // red
+  "#2e8b57", // green
+  "#d35400", // orange
+  "#7d3c98", // violet
+  "#8b5a2b", // brown
+  "#c2185b", // magenta
+  "#117a8b", // teal
+];
+
+/** The view a new scene starts with and "Reset view" goes back to. */
+export const DEFAULT_VIEW: View = { xMin: -10, xMax: 10, yMin: -7, yMax: 7 };
+
+/** The first id of the form `f1`, `f2`, … that no item uses yet. */
+export function nextItemId(scene: Scene): string {
+  const used = new Set(scene.items.map((i) => i.id));
+  let n = 1;
+  while (used.has(`f${n}`)) n++;
+  return `f${n}`;
+}
+
+/** The first pencil colour no function uses yet (or the next one in the cycle). */
+export function nextColor(scene: Scene): string {
+  const used = new Set(scene.items.map((i) => i.color.toLowerCase()));
+  return PENCIL_COLORS.find((c) => !used.has(c)) ?? PENCIL_COLORS[scene.items.length % PENCIL_COLORS.length]!;
+}
+
+/** Adds a function at the end of the list. Returns the new scene and the new item's id. */
+export function addFunction(scene: Scene, expr = ""): { scene: Scene; id: string } {
+  const id = nextItemId(scene);
+  const item: FunctionItem = { id, kind: "function", expr, color: nextColor(scene), visible: true };
+  return { scene: { ...scene, items: [...scene.items, item] }, id };
+}
+
+/** The editable fields of a function item. */
+export type FunctionPatch = Partial<Pick<FunctionItem, "expr" | "color" | "visible">>;
+
+/** Changes some fields of one item; unknown ids leave the scene as it is. */
+export function updateItem(scene: Scene, id: string, patch: FunctionPatch): Scene {
+  let changed = false;
+  const items = scene.items.map((item): Item => {
+    if (item.id !== id) return item;
+    const next = { ...item, ...patch };
+    if ((Object.keys(patch) as (keyof FunctionPatch)[]).some((k) => item[k] !== next[k])) changed = true;
+    return next;
+  });
+  return changed ? { ...scene, items } : scene;
+}
+
+/** Removes one item. */
+export function removeItem(scene: Scene, id: string): Scene {
+  const items = scene.items.filter((i) => i.id !== id);
+  return items.length === scene.items.length ? scene : { ...scene, items };
+}
+
+/** Smallest and largest width or height of the view, so zooming cannot break the maths. */
+export const MIN_VIEW_SIZE = 1e-6;
+export const MAX_VIEW_SIZE = 1e7;
+
+/** Whether `view` is a usable range: finite, ordered and not absurdly small or large. */
+export function isUsableView(view: View): boolean {
+  const w = view.xMax - view.xMin;
+  const h = view.yMax - view.yMin;
+  return [view.xMin, view.xMax, view.yMin, view.yMax].every(Number.isFinite) && w >= MIN_VIEW_SIZE && h >= MIN_VIEW_SIZE && w <= MAX_VIEW_SIZE && h <= MAX_VIEW_SIZE;
+}
+
+/** Sets the view; an unusable view leaves the scene as it is. */
+export function setView(scene: Scene, view: View): Scene {
+  if (!isUsableView(view)) return scene;
+  const v = scene.view;
+  if (v.xMin === view.xMin && v.xMax === view.xMax && v.yMin === view.yMin && v.yMax === view.yMax) return scene;
+  return { ...scene, view: { ...view } };
+}
