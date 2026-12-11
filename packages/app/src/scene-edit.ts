@@ -1,19 +1,16 @@
 /**
  * Pure edits of the scene document. Every UI action goes through one of these
- * and gets a new scene back; the old one is left untouched.
+ * and gets a new scene back; the old one is left untouched. Item edits come
+ * from `@bluegraph/core`, so the app and the MCP server follow the same rules.
  */
-import { nextColor, nextItemId, parseInequality, type Domain, type FunctionItem, type Item, type Paper, type RegionItem, type Scene, type ShadingStyle, type View } from "@bluegraph/core";
+import { DEFAULT_VIEW, addItem, newFunction, newRegion, type Paper, type Scene, type View } from "@bluegraph/core";
 
-export { PENCIL_COLORS, nextColor, nextItemId } from "@bluegraph/core";
-
-/** The view a new scene starts with and "Reset view" goes back to. */
-export const DEFAULT_VIEW: View = { xMin: -10, xMax: 10, yMin: -7, yMax: 7 };
+export { DEFAULT_VIEW, PENCIL_COLORS, nextColor, nextItemId, removeItem, setRegionShape, updateItem, type ItemPatch } from "@bluegraph/core";
 
 /** Adds a function at the end of the list. Returns the new scene and the new item's id. */
 export function addFunction(scene: Scene, expr = ""): { scene: Scene; id: string } {
-  const id = nextItemId(scene);
-  const item: FunctionItem = { id, kind: "function", expr, color: nextColor(scene), visible: true };
-  return { scene: { ...scene, items: [...scene.items, item] }, id };
+  const item = newFunction(scene, { expr });
+  return { scene: addItem(scene, item), id: item.id };
 }
 
 /**
@@ -22,91 +19,8 @@ export function addFunction(scene: Scene, expr = ""): { scene: Scene; id: string
  * colour. Returns the new scene and the new item's id.
  */
 export function addRegion(scene: Scene): { scene: Scene; id: string } {
-  const id = nextItemId(scene, "r");
-  const source = [...scene.items].reverse().find((i): i is FunctionItem => i.kind === "function" && i.expr.trim() !== "");
-  const item: RegionItem = {
-    id,
-    kind: "region",
-    shape: "between",
-    f: source?.expr ?? "",
-    g: "0",
-    color: source?.color ?? nextColor(scene),
-    visible: true,
-    style: "hatch",
-    tone: 0.5,
-    angle: 45,
-  };
-  return { scene: { ...scene, items: [...scene.items, item] }, id };
-}
-
-/** The editable fields of a function item. */
-export type FunctionPatch = Partial<Pick<FunctionItem, "expr" | "color" | "visible">>;
-
-/** The editable fields of a region item; `f` and `g` apply to "between" regions, `inequality` to inequalities. */
-export interface RegionPatch {
-  color?: string;
-  visible?: boolean;
-  style?: ShadingStyle;
-  tone?: number;
-  angle?: number;
-  /** `null` removes the x-range. */
-  domain?: Domain | null;
-  f?: string;
-  g?: string;
-  inequality?: string;
-}
-
-/** The keys each kind of item takes from a patch. */
-const PATCH_KEYS = {
-  function: ["expr", "color", "visible"],
-  between: ["color", "visible", "style", "tone", "angle", "domain", "f", "g"],
-  inequality: ["color", "visible", "style", "tone", "angle", "domain", "inequality"],
-} as const;
-
-/** Changes some fields of one item; unknown ids, and fields the item does not have, leave the scene as it is. */
-export function updateItem(scene: Scene, id: string, patch: FunctionPatch | RegionPatch): Scene {
-  let changed = false;
-  const items = scene.items.map((item): Item => {
-    if (item.id !== id) return item;
-    const keys: readonly string[] = item.kind === "function" ? PATCH_KEYS.function : PATCH_KEYS[item.shape];
-    const next: Record<string, unknown> = { ...item };
-    for (const [key, value] of Object.entries(patch)) {
-      if (!keys.includes(key) || value === undefined) continue;
-      if (key === "domain" && value === null) delete next.domain;
-      else next[key] = key === "domain" ? { ...(value as Domain) } : value;
-    }
-    if (JSON.stringify(next) !== JSON.stringify(item)) changed = true;
-    return next as Item;
-  });
-  return changed ? { ...scene, items } : scene;
-}
-
-/**
- * Turns a region into the other shape, keeping what it can: between f and g
- * becomes g <= y <= f; an inequality becomes the region between its bounds
- * (or between its one bound and the x-axis).
- */
-export function setRegionShape(scene: Scene, id: string, shape: RegionItem["shape"]): Scene {
-  const items = scene.items.map((item): Item => {
-    if (item.id !== id || item.kind !== "region" || item.shape === shape) return item;
-    const { f: _f, g: _g, inequality: _i, shape: _s, ...common } = item as RegionItem & { f?: string; g?: string; inequality?: string };
-    if (item.shape === "between") {
-      const f = item.f.trim();
-      const g = item.g.trim() || "0";
-      return { ...common, shape: "inequality", inequality: f === "" ? "" : `${g} <= y <= ${f}` };
-    }
-    const parsed = parseInequality(item.inequality);
-    const lower = parsed.ok ? parsed.inequality.lower?.source : undefined;
-    const upper = parsed.ok ? parsed.inequality.upper?.source : undefined;
-    return { ...common, shape: "between", f: upper ?? lower ?? "", g: upper !== undefined && lower !== undefined ? lower : "0" };
-  });
-  return items.some((item, i) => item !== scene.items[i]) ? { ...scene, items } : scene;
-}
-
-/** Removes one item. */
-export function removeItem(scene: Scene, id: string): Scene {
-  const items = scene.items.filter((i) => i.id !== id);
-  return items.length === scene.items.length ? scene : { ...scene, items };
+  const item = newRegion(scene);
+  return { scene: addItem(scene, item), id: item.id };
 }
 
 /** Smallest and largest width or height of the view, so zooming cannot break the maths. */

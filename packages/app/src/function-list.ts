@@ -7,8 +7,8 @@
  * store's scene, so changes made elsewhere (later: by Claude) show up too.
  * Rows are kept by item id, so typing is never interrupted by a redraw.
  */
-import { compileFunction, type ExpressionError, type FunctionItem, type Scene } from "@bluegraph/core";
-import { fillErrorLine } from "./error-line.js";
+import type { ExpressionError, FunctionItem, Scene } from "@bluegraph/core";
+import { fillErrorLine, firstError } from "./error-line.js";
 import { addFunction, removeItem, updateItem } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 
@@ -113,7 +113,7 @@ export function mountFunctionList(container: HTMLElement, store: SceneStore, opt
     row.remove.setAttribute("aria-label", `Remove function ${n}`);
     if (row.checkedExpr !== item.expr) {
       row.checkedExpr = item.expr;
-      showError(row, item.expr, expressionError(item.expr));
+      showError(row, item.expr, firstError(item)?.error ?? null);
     }
   }
 
@@ -145,13 +145,6 @@ export function mountFunctionList(container: HTMLElement, store: SceneStore, opt
     unsubscribe();
     section.remove();
   };
-}
-
-/** The error to show for an expression, or null. An empty field is not an error yet. */
-export function expressionError(expr: string): ExpressionError | null {
-  if (expr.trim() === "") return null;
-  const result = compileFunction(expr);
-  return result.ok ? null : result.error;
 }
 
 /** Shows `error` (or nothing) in the row's error line and marks the field. */

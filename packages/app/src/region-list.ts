@@ -15,9 +15,9 @@
  * interrupted. Errors show inline under the fields, with the faulty part
  * marked.
  */
-import { compileFunction, parseInequality, type ExpressionError, type RegionField, type RegionItem, type Scene, type ShadingStyle } from "@bluegraph/core";
-import { fillErrorLine } from "./error-line.js";
-import { addRegion, removeItem, setRegionShape, updateItem, type RegionPatch } from "./scene-edit.js";
+import type { RegionItem, Scene, ShadingStyle } from "@bluegraph/core";
+import { fillErrorLine, firstError } from "./error-line.js";
+import { addRegion, removeItem, setRegionShape, updateItem, type ItemPatch } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
 
@@ -53,22 +53,6 @@ interface Row {
   checked: string | null;
 }
 
-/** The first error in a region's texts, with the field it is in. An empty field is not an error yet. */
-export function regionError(item: RegionItem): { field: RegionField; error: ExpressionError } | null {
-  if (item.shape === "inequality") {
-    if (item.inequality.trim() === "") return null;
-    const r = parseInequality(item.inequality);
-    return r.ok ? null : { field: "inequality", error: r.error };
-  }
-  for (const field of ["f", "g"] as const) {
-    const text = item[field];
-    if (text.trim() === "") continue;
-    const r = compileFunction(text);
-    if (!r.ok) return { field, error: r.error };
-  }
-  return null;
-}
-
 /** Builds the list into `container` and keeps it in sync with `store`. Returns a function that detaches it. */
 export function mountRegionList(container: HTMLElement, store: SceneStore): () => void {
   const doc = container.ownerDocument;
@@ -91,7 +75,7 @@ export function mountRegionList(container: HTMLElement, store: SceneStore): () =
   function createRow(id: string): Row {
     const li = el(doc, "li", "fn rg");
     li.dataset.id = id;
-    const edit = (patch: RegionPatch) => store.update((s) => updateItem(s, id, patch));
+    const edit = (patch: ItemPatch) => store.update((s) => updateItem(s, id, patch));
 
     const visible = el(doc, "input", "fn-visible");
     visible.type = "checkbox";
@@ -254,10 +238,10 @@ export function mountRegionList(container: HTMLElement, store: SceneStore): () =
     const key = JSON.stringify([item.shape, texts]);
     if (row.checked !== key) {
       row.checked = key;
-      const problem = regionError(item);
+      const problem = firstError(item);
       row.li.classList.toggle("has-error", problem !== null);
       for (const k of ["f", "g", "inequality"] as const) row.text[k].setAttribute("aria-invalid", String(problem?.field === k));
-      fillErrorLine(row.error, problem ? texts[problem.field] : "", problem?.error ?? null);
+      fillErrorLine(row.error, problem?.source ?? "", problem?.error ?? null);
     }
   }
 

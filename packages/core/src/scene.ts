@@ -25,6 +25,12 @@ export const ViewSchema = z
 
 export const PaperSchema = z.enum(["plain", "squared"]);
 
+/** The view of a new scene. */
+export const DEFAULT_VIEW = { xMin: -10, xMax: 10, yMin: -7, yMax: 7 } as const;
+
+/** Shading of a new region. */
+export const REGION_DEFAULTS = { style: "hatch", tone: 0.5, angle: 45 } as const;
+
 /** Limits x to min ≤ x ≤ max (either end may be left open). */
 export const DomainSchema = z
   .object({ min: z.number().finite().optional(), max: z.number().finite().optional() })
@@ -55,11 +61,11 @@ const regionFields = {
   kind: z.literal("region"),
   color: ColorSchema.default("#1f5fbf"),
   visible: z.boolean().default(true),
-  style: ShadingStyleSchema.default("hatch"),
+  style: ShadingStyleSchema.default(REGION_DEFAULTS.style),
   /** How dark the shading is: 0 = light, 1 = dark (denser lines, more pencil). */
-  tone: z.number().min(0).max(1).default(0.5),
+  tone: z.number().min(0).max(1).default(REGION_DEFAULTS.tone),
   /** Direction of the hatching on the page, in degrees counter-clockwise from the x-axis. */
-  angle: z.number().finite().default(45),
+  angle: z.number().finite().default(REGION_DEFAULTS.angle),
   /** Shade only for min ≤ x ≤ max. */
   domain: DomainSchema.optional(),
 };
@@ -102,7 +108,7 @@ export const SceneSchema = z
     /** Seeds all randomness of the pencil look (with each item's id). */
     seed: z.number().int().default(1),
     dimension: z.literal("2d").default("2d"),
-    view: ViewSchema.default({ xMin: -10, xMax: 10, yMin: -7, yMax: 7 }),
+    view: ViewSchema.default({ ...DEFAULT_VIEW }),
     axes: z.boolean().default(true),
     grid: z.boolean().default(true),
     paper: PaperSchema.default("squared"),

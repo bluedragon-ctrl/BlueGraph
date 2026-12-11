@@ -91,9 +91,8 @@ describe("scene edits", () => {
       const scene = addRegion(addFunction(createScene(), "x").scene).scene;
       const next = updateItem(scene, "r1", { g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
       expect(valid(next).items[1]).toMatchObject({ f: "x", g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
-      // An inequality's text does not belong to a "between" region; a function's expr neither.
-      expect(updateItem(scene, "r1", { inequality: "y > 0" })).toBe(scene);
-      expect(updateItem(scene, "r1", { expr: "x" } as never)).toBe(scene);
+      // A function's expr does not belong to a region.
+      expect(updateItem(scene, "r1", { expr: "x" })).toBe(scene);
       // null removes the x-range.
       const open = updateItem(next, "r1", { domain: null });
       expect("domain" in open.items[1]!).toBe(false);
