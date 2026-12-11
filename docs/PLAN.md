@@ -94,7 +94,7 @@ gives the same picture, in the browser and in Node.
 
 - [x] **3. Core maths** – scene schema (zod), mathjs-based parsing with friendly errors, adaptive sampling with break and domain-gap detection, world ↔ screen transform.
   *Done when:* unit tests cover `x^2`, `1/x`, `tan(x)`, `sqrt(x)`, `ln(x)`, `sin(50x)`, invalid input.
-- [ ] **4. Clean 2D renderer** – axes, ticks, numbers, grid, functions on a canvas; the app shows a fixed example scene.
+- [x] **4. Clean 2D renderer** – axes, ticks, numbers, grid, functions on a canvas; the app shows a fixed example scene.
   *Done when:* reference image test and a screenshot.
 - [ ] **5. App UI v1** – function list (add, edit, remove, colour, show/hide), view ranges, pan and zoom (mouse and touch), inline expression errors.
   *Done when:* works on desktop and phone; UI tests for the function list.

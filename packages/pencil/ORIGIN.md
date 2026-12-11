@@ -32,3 +32,8 @@ Step 2 (initial copy) – only renames and configuration:
     `source` condition (as in the other BlueGraph packages).
   - `@types/node` added as a dev dependency (the tests use `node:fs`,
     `node:path`, `node:crypto`).
+
+Step 4 (clean renderer):
+
+- `src/canvas-types.ts`: added `VectorContext2DLike` (`Context2DLike` plus
+  path and stroke methods) for the clean vector renderer in `@bluegraph/sketch`.

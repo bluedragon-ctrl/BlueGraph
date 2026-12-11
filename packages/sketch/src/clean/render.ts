@@ -1,0 +1,358 @@
+/**
+ * The clean renderer: a fast vector drawing of a 2D scene (grid, axes, ticks,
+ * tick numbers and function graphs). It is shown while the user drags or
+ * zooms, so it must stay cheap enough for every pointer move; the pencil look
+ * (step 6) replaces it once interaction stops.
+ *
+ * It only reads the scene and draws through the structural canvas types of
+ * `@bluegraph/pencil`, so it runs in the browser, in a worker and in Node.
+ */
+import { createViewTransform, functionGeometry, type ExpressionError, type Scene, type ViewTransform } from "@bluegraph/core";
+import type { VectorContext2DLike } from "@bluegraph/pencil";
+import { textStrokes, textWidth } from "./glyphs.js";
+import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
+
+export interface CleanTheme {
+  background: string;
+  gridMinor: string;
+  gridMajor: string;
+  axis: string;
+  text: string;
+  /** Width of function graphs in CSS pixels. */
+  curveWidth: number;
+}
+
+export const DEFAULT_CLEAN_THEME: CleanTheme = {
+  background: "#fffefb",
+  gridMinor: "#edf0f5",
+  gridMajor: "#d3dbe7",
+  axis: "#2b2b2b",
+  text: "#2b2b2b",
+  curveWidth: 2.5,
+};
+
+export interface CleanRenderOptions {
+  /** Size of the drawing in CSS pixels. */
+  width: number;
+  height: number;
+  /** Device pixels per CSS pixel (the canvas is `width × pixelRatio` wide); default 1. */
+  pixelRatio?: number;
+  theme?: Partial<CleanTheme>;
+}
+
+export interface CleanRenderResult {
+  /** Visible function items whose expression could not be compiled. */
+  errors: { id: string; error: ExpressionError }[];
+}
+
+/** Height of tick numbers in CSS pixels. */
+const FONT = 10;
+/** Gap between an axis and its numbers. */
+const LABEL_GAP = 6;
+/** Half length of a tick mark. */
+const TICK = 3;
+/** Smallest distance between labelled ticks. */
+const MIN_X_SPACING = 40;
+const MIN_Y_SPACING = 32;
+/** Free space kept between neighbouring x labels. */
+const X_LABEL_PADDING = 14;
+/** Smallest distance between minor grid lines. */
+const MIN_MINOR_SPACING = 6;
+/** Arrowhead length and half width. */
+const ARROW_LENGTH = 9;
+const ARROW_HALF = 3.5;
+/** Labels closer than this to the arrow end of an axis are dropped. */
+const ARROW_CLEARANCE = 18;
+
+/** Draws `scene` onto `ctx`, filling a `width × height` area at the origin. */
+export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: CleanRenderOptions): CleanRenderResult {
+  const { width, height } = options;
+  const pr = options.pixelRatio ?? 1;
+  const theme = { ...DEFAULT_CLEAN_THEME, ...options.theme };
+  const t = createViewTransform(scene.view, width, height);
+  const px = new PixelGrid(pr);
+
+  ctx.save();
+  ctx.setTransform(pr, 0, 0, pr, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = theme.background;
+  ctx.fillRect(0, 0, width, height);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  const layout = axisLayout(t);
+  if (scene.grid) drawGrid(ctx, t, layout, theme, px);
+  if (scene.axes) drawAxes(ctx, t, layout, theme, px);
+
+  const errors: CleanRenderResult["errors"] = [];
+  for (const item of scene.items) {
+    if (item.kind !== "function" || !item.visible) continue;
+    const geometry = functionGeometry(item, scene.view, width, height);
+    if (!geometry.ok) {
+      errors.push({ id: item.id, error: geometry.error });
+      continue;
+    }
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = theme.curveWidth;
+    ctx.beginPath();
+    for (const segment of geometry.curve.segments) {
+      segment.forEach(([x, y], i) => {
+        const [sx, sy] = t.toScreen(x, y);
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      });
+      // A lone point (an isolated defined x) still shows as a dot.
+      if (segment.length === 1) {
+        const [sx, sy] = t.toScreen(segment[0]![0], segment[0]![1]);
+        ctx.lineTo(sx + 0.01, sy);
+      }
+    }
+    ctx.stroke();
+  }
+
+  if (scene.axes) drawLabels(ctx, layout, theme);
+  ctx.restore();
+  return { errors };
+}
+
+interface Label {
+  text: string;
+  /** Top-left corner. */
+  x: number;
+  y: number;
+}
+
+interface AxisLayout {
+  xTick: TickStep;
+  yTick: TickStep;
+  /** Screen y of the x-axis and screen x of the y-axis (pinned to an edge when 0 is out of view). */
+  axisY: number;
+  axisX: number;
+  /** Whether the axes cross at the true origin. */
+  originVisible: boolean;
+  /** An axis whose zero is out of view is not drawn; its numbers run along the edge. */
+  xPinned: boolean;
+  yPinned: boolean;
+  xTicks: number[];
+  yTicks: number[];
+  labels: Label[];
+}
+
+/** Chooses tick steps, axis positions and where the numbers go. */
+export function axisLayout(t: ViewTransform): AxisLayout {
+  const { view, width, height } = t;
+  let xTick = xTickStep(t);
+  let yTick = niceStep(MIN_Y_SPACING / t.scaleY);
+  // With one unit equally long on both axes, use one step for both.
+  if (Math.abs(t.scaleX - t.scaleY) <= 1e-6 * t.scaleX) {
+    if (xTick.step > yTick.step) yTick = xTick;
+    else xTick = yTick;
+  }
+
+  const [ox, oy] = t.toScreen(0, 0);
+  const xPinned = !(view.yMin <= 0 && 0 <= view.yMax);
+  const yPinned = !(view.xMin <= 0 && 0 <= view.xMax);
+  // A pinned axis sits on the edge, so its numbers go inside the drawing.
+  const axisY = Math.min(Math.max(oy, 0), height);
+  const axisX = Math.min(Math.max(ox, 0), width);
+  const originVisible = !xPinned && !yPinned;
+
+  const xTicks = tickValues(view.xMin, view.xMax, xTick.step);
+  const yTicks = tickValues(view.yMin, view.yMax, yTick.step);
+  const labels: Label[] = [];
+
+  // x numbers go below the axis unless that leaves the drawing.
+  const xBelow = axisY + LABEL_GAP + FONT <= height - 2;
+  const xTop = xBelow ? axisY + LABEL_GAP : axisY - LABEL_GAP - FONT;
+  for (const v of xTicks) {
+    if (v === 0 && originVisible) continue;
+    const text = formatTick(v, xTick);
+    const w = textWidth(text) * FONT;
+    // Centre the digits; a minus sign hangs out to the left.
+    const minus = text.startsWith("-") ? textWidth("-") * FONT + 0.1 * FONT : 0;
+    const sx = t.toScreen(v, 0)[0];
+    const x = sx - (w + minus) / 2;
+    if (x < 2 || x + w > width - 2 || sx > width - ARROW_CLEARANCE) continue;
+    labels.push({ text, x, y: xTop });
+  }
+
+  // y numbers go left of the axis unless they do not fit there.
+  const yTexts = yTicks.map((v) => formatTick(v, yTick));
+  const widest = Math.max(0, ...yTexts.map((s) => textWidth(s) * FONT));
+  const yLeft = axisX - LABEL_GAP - widest >= 2;
+  yTicks.forEach((v, i) => {
+    if (v === 0 && originVisible) return;
+    const text = yTexts[i]!;
+    const w = textWidth(text) * FONT;
+    const sy = t.toScreen(0, v)[1];
+    const y = sy - FONT / 2;
+    if (y < 2 || y + FONT > height - 2 || sy < ARROW_CLEARANCE) return;
+    labels.push({ text, x: yLeft ? axisX - LABEL_GAP - w : axisX + LABEL_GAP, y });
+  });
+
+  if (originVisible) {
+    const w = textWidth("0") * FONT;
+    labels.push({ text: "0", x: axisX - LABEL_GAP - w, y: xTop });
+  }
+
+  // Axis names next to the arrowheads, on the side away from the numbers.
+  if (!xPinned) {
+    const xName = textWidth("x") * FONT;
+    labels.push({ text: "x", x: width - 3 - xName, y: xBelow ? axisY - LABEL_GAP - FONT * 1.05 : axisY + LABEL_GAP - FONT * 0.3 });
+  }
+  if (!yPinned) {
+    labels.push({
+      text: "y",
+      x: yLeft ? axisX + LABEL_GAP + 1 : axisX - LABEL_GAP - 1 - textWidth("y") * FONT,
+      y: 1 - FONT * 0.3,
+    });
+  }
+
+  return { xTick, yTick, axisY, axisX, originVisible, xPinned, yPinned, xTicks, yTicks, labels };
+}
+
+/** The smallest nice x step whose numbers do not run into each other. */
+function xTickStep(t: ViewTransform): TickStep {
+  let minWorld = MIN_X_SPACING / t.scaleX;
+  for (let i = 0; i < 30; i++) {
+    const tick = niceStep(minWorld);
+    const values = tickValues(t.view.xMin, t.view.xMax, tick.step);
+    const widest = Math.max(0, ...values.map((v) => textWidth(formatTick(v, tick)) * FONT));
+    if (tick.step * t.scaleX >= widest + X_LABEL_PADDING) return tick;
+    minWorld = tick.step * 1.5;
+  }
+  return niceStep(minWorld);
+}
+
+function drawGrid(ctx: VectorContext2DLike, t: ViewTransform, layout: AxisLayout, theme: CleanTheme, px: PixelGrid): void {
+  const { view, width, height } = t;
+  const lineWidth = px.hairline();
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = "butt";
+
+  const minorX = layout.xTick.step / layout.xTick.minorDivisions;
+  const minorY = layout.yTick.step / layout.yTick.minorDivisions;
+  ctx.strokeStyle = theme.gridMinor;
+  ctx.beginPath();
+  if (minorX * t.scaleX >= MIN_MINOR_SPACING) {
+    for (const v of tickValues(view.xMin, view.xMax, minorX)) {
+      const x = px.snap(t.toScreen(v, 0)[0], lineWidth);
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, height);
+    }
+  }
+  if (minorY * t.scaleY >= MIN_MINOR_SPACING) {
+    for (const v of tickValues(view.yMin, view.yMax, minorY)) {
+      const y = px.snap(t.toScreen(0, v)[1], lineWidth);
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+    }
+  }
+  ctx.stroke();
+
+  ctx.strokeStyle = theme.gridMajor;
+  ctx.beginPath();
+  for (const v of layout.xTicks) {
+    const x = px.snap(t.toScreen(v, 0)[0], lineWidth);
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, height);
+  }
+  for (const v of layout.yTicks) {
+    const y = px.snap(t.toScreen(0, v)[1], lineWidth);
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+  }
+  ctx.stroke();
+  ctx.lineCap = "round";
+}
+
+function drawAxes(ctx: VectorContext2DLike, t: ViewTransform, layout: AxisLayout, theme: CleanTheme, px: PixelGrid): void {
+  const { width, height } = t;
+  const lineWidth = px.width(1.25);
+  const ay = px.snap(layout.axisY, lineWidth);
+  const ax = px.snap(layout.axisX, lineWidth);
+  ctx.strokeStyle = theme.axis;
+  ctx.fillStyle = theme.axis;
+  ctx.lineWidth = lineWidth;
+  ctx.lineCap = "butt";
+
+  ctx.beginPath();
+  if (!layout.xPinned) {
+    ctx.moveTo(0, ay);
+    ctx.lineTo(width - ARROW_LENGTH, ay);
+  }
+  if (!layout.yPinned) {
+    ctx.moveTo(ax, height);
+    ctx.lineTo(ax, ARROW_LENGTH);
+  }
+  for (const v of layout.xPinned ? [] : layout.xTicks) {
+    if (v === 0 && layout.originVisible) continue;
+    const x = px.snap(t.toScreen(v, 0)[0], lineWidth);
+    if (x > width - ARROW_LENGTH - 2) continue;
+    ctx.moveTo(x, ay - TICK);
+    ctx.lineTo(x, ay + TICK);
+  }
+  for (const v of layout.yPinned ? [] : layout.yTicks) {
+    if (v === 0 && layout.originVisible) continue;
+    const y = px.snap(t.toScreen(0, v)[1], lineWidth);
+    if (y < ARROW_LENGTH + 2) continue;
+    ctx.moveTo(ax - TICK, y);
+    ctx.lineTo(ax + TICK, y);
+  }
+  ctx.stroke();
+
+  // Arrowheads at the positive ends.
+  ctx.beginPath();
+  if (!layout.xPinned) {
+    ctx.moveTo(width, ay);
+    ctx.lineTo(width - ARROW_LENGTH, ay - ARROW_HALF);
+    ctx.lineTo(width - ARROW_LENGTH, ay + ARROW_HALF);
+    ctx.closePath();
+  }
+  if (!layout.yPinned) {
+    ctx.moveTo(ax, 0);
+    ctx.lineTo(ax - ARROW_HALF, ARROW_LENGTH);
+    ctx.lineTo(ax + ARROW_HALF, ARROW_LENGTH);
+    ctx.closePath();
+  }
+  ctx.fill();
+  ctx.lineCap = "round";
+}
+
+/** Numbers and axis names, with a halo in the background colour so curves never hide them. */
+function drawLabels(ctx: VectorContext2DLike, layout: AxisLayout, theme: CleanTheme): void {
+  ctx.beginPath();
+  for (const label of layout.labels) {
+    for (const stroke of textStrokes(label.text, label.x, label.y, FONT)) {
+      stroke.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    }
+  }
+  ctx.strokeStyle = theme.background;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = theme.text;
+  ctx.lineWidth = 1.15;
+  ctx.stroke();
+}
+
+/** Places thin lines on whole device pixels, so they stay sharp. */
+class PixelGrid {
+  constructor(private readonly ratio: number) {}
+
+  /** A line width of `css` pixels rounded to whole device pixels (at least one). */
+  width(css: number): number {
+    return Math.max(1, Math.round(css * this.ratio)) / this.ratio;
+  }
+
+  /** The thinnest sharp line: one device pixel, or more on very dense screens. */
+  hairline(): number {
+    return this.width(0.75);
+  }
+
+  /** The nearest position at which a line of `lineWidth` covers whole device pixels. */
+  snap(pos: number, lineWidth: number): number {
+    const offset = Math.round(lineWidth * this.ratio) % 2 === 1 ? 0.5 : 0;
+    return (Math.round(pos * this.ratio - offset) + offset) / this.ratio;
+  }
+}

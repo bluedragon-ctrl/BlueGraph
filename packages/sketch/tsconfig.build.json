@@ -5,6 +5,8 @@
     "outDir": "dist",
     "rootDir": "src",
     "declaration": true,
+    // The package must not depend on Node or DOM globals.
+    "types": [],
     // Build against the other packages' emitted declarations, not their sources.
     "customConditions": []
   },

@@ -3,7 +3,8 @@
   "compilerOptions": {
     "noEmit": true,
     "lib": ["ES2022"],
-    "types": []
+    // Node types only for the tests (fs, path); the package itself uses neither DOM nor Node globals.
+    "types": ["node"]
   },
   "include": ["src"]
 }

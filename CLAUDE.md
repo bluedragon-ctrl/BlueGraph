@@ -32,7 +32,7 @@ Node >= 20, npm workspaces. Run from the repo root:
 - `npm run dev` – Vite dev server for `packages/app` (http://localhost:5173).
 - `npm run typecheck` – `tsc` in every package (tests included).
 - `npm test` – vitest in every package.
-- `npm run build` – builds core, sketch, mcp (to `dist/`) and the app, in that order.
+- `npm run build` – builds core, pencil, sketch, mcp (to `dist/`) and the app, in that order.
 - One package: `npm test -w @bluegraph/core` (same for `typecheck`, `build`).
 
 Workspace packages resolve each other's TypeScript sources through the `source`
