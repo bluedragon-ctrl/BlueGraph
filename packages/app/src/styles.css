@@ -292,6 +292,76 @@ select {
   border-color: var(--accent);
 }
 
+/* --- shading list --- */
+
+.rg-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rg-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rg-main > .fn-error {
+  margin: 0;
+}
+
+.rg-shape,
+.rg-style {
+  align-self: flex-start;
+}
+
+.rg-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rg-group[hidden] {
+  display: none;
+}
+
+.rg-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.rg-range .range-dash {
+  white-space: nowrap;
+}
+
+.rg-range-input {
+  width: 58px;
+}
+
+.rg-look {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.rg-tone-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.rg-tone {
+  width: 90px;
+  accent-color: var(--fn-color);
+}
+
 /* --- view ranges --- */
 
 .view-ranges {
@@ -442,94 +512,7 @@ select {
   outline-offset: 1px;
 }
 
-.fn-expr/* --- look: pencil or clean, paper, neatness, save --- */
-
-.look {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.look-switch {
-  display: inline-flex;
-  align-self: flex-start;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-
-.look-switch button {
-  height: 34px;
-  padding: 0 16px;
-  border: 0;
-  background: var(--paper);
-  cursor: pointer;
-}
-
-.look-switch button + button {
-  border-left: 1px solid var(--line);
-}
-
-.look-switch button[aria-checked="true"] {
-  background: var(--accent);
-  color: #fff;
-  font-weight: 600;
-}
-
-.look-pencil {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.look-pencil[hidden] {
-  display: none;
-}
-
-.look-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--muted);
-  font-size: 14px;
-}
-
-.look-paper {
-  height: 32px;
-  padding: 0 6px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: #fff;
-  color: var(--ink);
-}
-
-.look-slider {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  max-width: 220px;
-}
-
-.look-neatness {
-  width: 100%;
-  accent-color: var(--accent);
-}
-
-.look-ends {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-}
-
-.look-save {
-  align-self: flex-start;
-}
-
-.look-save:disabled {
-  cursor: progress;
-  opacity: 0.6;
-}
-
-:focus-visible {
+/* The expression fields show focus on their frame (.fn-field:focus-within). */
+.fn-expr:focus-visible {
   outline: none;
 }

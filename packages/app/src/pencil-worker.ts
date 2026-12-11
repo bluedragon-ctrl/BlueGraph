@@ -32,7 +32,7 @@ async function run(job: PencilJob): Promise<void> {
     const drawing = sketchScene(job.scene, { width: job.width, height: job.height, pixelRatio: job.pixelRatio });
     const canvas = new OffscreenCanvas(drawing.width, drawing.height);
     const ctx = canvas.getContext("2d") as unknown as Context2DLike;
-    for (const _ of pencilSteps(ctx, drawing, renderer)) {
+    for (const _ of pencilSteps(ctx, drawing, renderer, factory)) {
       await yieldToEvents();
       if (job.cancelled) return reply({ id: job.id, status: "cancelled" });
     }

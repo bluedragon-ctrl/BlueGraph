@@ -1,6 +1,6 @@
 import { createScene, parseScene, type Scene } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
-import { PENCIL_COLORS, addFunction, nextItemId, removeItem, setNeatness, setPaper, setView, updateItem } from "./scene-edit.js";
+import { PENCIL_COLORS, addFunction, addRegion, nextItemId, removeItem, setNeatness, setPaper, setRegionShape, setView, updateItem } from "./scene-edit.js";
 
 function valid(scene: Scene): Scene {
   const parsed = parseScene(scene);
@@ -72,5 +72,45 @@ describe("scene edits", () => {
     expect(setNeatness(scene, scene.neatness)).toBe(scene);
     expect(valid(setPaper(scene, "plain")).paper).toBe("plain");
     expect(setPaper(scene, scene.paper)).toBe(scene);
+  });
+
+  describe("regions", () => {
+    it("adds a region under the last function, in its colour", () => {
+      let scene = addFunction(createScene(), "x^2").scene;
+      scene = addFunction(scene, "sin(x)").scene;
+      scene = addFunction(scene, "").scene;
+      const r = addRegion(scene);
+      expect(r.id).toBe("r1");
+      expect(valid(r.scene).items.at(-1)).toMatchObject({ id: "r1", kind: "region", shape: "between", f: "sin(x)", g: "0", color: PENCIL_COLORS[1] });
+      expect(addRegion(r.scene).id).toBe("r2");
+      // Without functions: an empty region in a fresh colour.
+      expect(addRegion(createScene()).scene.items[0]).toMatchObject({ f: "", color: PENCIL_COLORS[0] });
+    });
+
+    it("updates only the fields a region has", () => {
+      const scene = addRegion(addFunction(createScene(), "x").scene).scene;
+      const next = updateItem(scene, "r1", { g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
+      expect(valid(next).items[1]).toMatchObject({ f: "x", g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
+      // An inequality's text does not belong to a "between" region; a function's expr neither.
+      expect(updateItem(scene, "r1", { inequality: "y > 0" })).toBe(scene);
+      expect(updateItem(scene, "r1", { expr: "x" } as never)).toBe(scene);
+      // null removes the x-range.
+      const open = updateItem(next, "r1", { domain: null });
+      expect("domain" in open.items[1]!).toBe(false);
+      expect(updateItem(open, "r1", { domain: null })).toBe(open);
+    });
+
+    it("switches the shape and keeps the bounds", () => {
+      const between = updateItem(addRegion(addFunction(createScene(), "x + 2").scene).scene, "r1", { g: "x^2" });
+      const ineq = valid(setRegionShape(between, "r1", "inequality"));
+      expect(ineq.items[1]).toMatchObject({ shape: "inequality", inequality: "x^2 <= y <= x + 2" });
+      expect("f" in ineq.items[1]!).toBe(false);
+      const back = valid(setRegionShape(ineq, "r1", "between"));
+      expect(back.items[1]).toMatchObject({ shape: "between", f: "x + 2", g: "x^2" });
+      // One bound: between it and the x-axis.
+      const one = valid(setRegionShape(updateItem(ineq, "r1", { inequality: "y > 2x" }), "r1", "between"));
+      expect(one.items[1]).toMatchObject({ f: "2x", g: "0" });
+      expect(setRegionShape(ineq, "r1", "inequality")).toBe(ineq);
+    });
   });
 });

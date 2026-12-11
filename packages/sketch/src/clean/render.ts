@@ -1,14 +1,24 @@
 /**
  * The clean renderer: a fast vector drawing of a 2D scene (grid, axes, ticks,
- * tick numbers and function graphs). It is shown while the user drags or
+ * tick numbers, shaded regions and function graphs). It is shown while the user drags or
  * zooms, so it must stay cheap enough for every pointer move; the pencil look
  * (step 6) replaces it once interaction stops.
  *
  * It only reads the scene and draws through the structural canvas types of
  * `@bluegraph/pencil`, so it runs in the browser, in a worker and in Node.
  */
-import { createViewTransform, functionGeometry, type ExpressionError, type Scene, type ViewTransform } from "@bluegraph/core";
+import {
+  createViewTransform,
+  functionGeometry,
+  type ExpressionError,
+  type RegionField,
+  type RegionItem,
+  type Scene,
+  type Vec2,
+  type ViewTransform,
+} from "@bluegraph/core";
 import type { VectorContext2DLike } from "@bluegraph/pencil";
+import { DASH, DASH_GAP, dashPolyline, hatchLayers, hatchSegments, screenRegion } from "../shading.js";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
 
@@ -20,6 +30,8 @@ export interface CleanTheme {
   text: string;
   /** Width of function graphs in CSS pixels. */
   curveWidth: number;
+  /** Width of hatch lines in CSS pixels. */
+  hatchWidth: number;
 }
 
 export const DEFAULT_CLEAN_THEME: CleanTheme = {
@@ -29,6 +41,7 @@ export const DEFAULT_CLEAN_THEME: CleanTheme = {
   axis: "#2b2b2b",
   text: "#2b2b2b",
   curveWidth: 2.5,
+  hatchWidth: 1,
 };
 
 export interface CleanRenderOptions {
@@ -40,9 +53,16 @@ export interface CleanRenderOptions {
   theme?: Partial<CleanTheme>;
 }
 
+/** A visible item whose expression could not be read; `field` says which text of a region. */
+export interface ItemError {
+  id: string;
+  error: ExpressionError;
+  field?: RegionField;
+}
+
 export interface CleanRenderResult {
-  /** Visible function items whose expression could not be compiled. */
-  errors: { id: string; error: ExpressionError }[];
+  /** Visible items whose expressions could not be compiled. */
+  errors: ItemError[];
 }
 
 /** Height of tick numbers in CSS pixels. */
@@ -83,9 +103,17 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
 
   const layout = axisLayout(t);
   if (scene.grid) drawGrid(ctx, t, layout, theme, px);
-  if (scene.axes) drawAxes(ctx, t, layout, theme, px);
 
   const errors: CleanRenderResult["errors"] = [];
+  // Shading lies under the axes and the graphs.
+  for (const item of scene.items) {
+    if (item.kind !== "region" || !item.visible) continue;
+    const error = drawRegion(ctx, item, t, theme);
+    if (error) errors.push(error);
+  }
+
+  if (scene.axes) drawAxes(ctx, t, layout, theme, px);
+
   for (const item of scene.items) {
     if (item.kind !== "function" || !item.visible) continue;
     const geometry = functionGeometry(item, scene.view, width, height);
@@ -109,7 +137,61 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
 
   if (scene.axes) drawLabels(ctx, layout, theme);
   ctx.restore();
+  // Report errors in scene order.
+  const order = new Map(scene.items.map((item, i) => [item.id, i]));
+  errors.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   return { errors };
+}
+
+/** Opacity of a region's tint and of its hatch lines. */
+function regionAlpha(item: RegionItem): { fill: number; lines: number } {
+  if (item.style === "smudge") return { fill: 0.16 + 0.34 * item.tone, lines: 0 };
+  return { fill: 0.06 + 0.1 * item.tone, lines: 0.75 };
+}
+
+/** A tinted region with its hatch lines and boundaries; returns the error if it cannot be read. */
+function drawRegion(ctx: VectorContext2DLike, item: RegionItem, t: ViewTransform, theme: CleanTheme): ItemError | null {
+  const result = screenRegion(item, t);
+  if (!result.ok) return { id: item.id, error: result.error, field: result.field };
+  const { polygons, boundaries } = result.region;
+  const alpha = regionAlpha(item);
+  const path = (points: readonly Vec2[]) => points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+
+  ctx.save();
+  ctx.fillStyle = item.color;
+  ctx.strokeStyle = item.color;
+  if (polygons.length > 0) {
+    ctx.globalAlpha = alpha.fill;
+    ctx.beginPath();
+    for (const polygon of polygons) {
+      path(polygon);
+      ctx.closePath();
+    }
+    ctx.fill();
+
+    ctx.globalAlpha = alpha.lines;
+    ctx.lineWidth = theme.hatchWidth;
+    ctx.lineCap = "butt";
+    ctx.beginPath();
+    const anchor = t.toScreen(0, 0);
+    for (const layer of hatchLayers(item.style, item.tone, item.angle)) {
+      for (const [a, b] of hatchSegments(polygons, layer, { anchor })) path([a, b]);
+    }
+    ctx.stroke();
+  }
+
+  ctx.globalAlpha = 1;
+  ctx.lineWidth = theme.curveWidth * 0.8;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  for (const boundary of boundaries) {
+    for (const segment of boundary.segments) {
+      for (const piece of boundary.dashed ? dashPolyline(segment, DASH, DASH_GAP) : [segment]) path(piece);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+  return null;
 }
 
 interface Label {

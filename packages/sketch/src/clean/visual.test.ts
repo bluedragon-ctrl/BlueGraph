@@ -68,6 +68,22 @@ const CASES: Case[] = [
       ],
     },
   },
+  // Shading: hatching under a curve, cross-hatching between two graphs, smudged tone above a dashed (strict) boundary.
+  {
+    name: "shading",
+    width: 360,
+    height: 260,
+    scene: {
+      view: { xMin: -5, xMax: 5, yMin: -3, yMax: 4 },
+      items: [
+        { id: "smudge", kind: "region", shape: "inequality", inequality: "y > x + 2.5", style: "smudge", color: "#7d3c98" },
+        { id: "cross", kind: "region", shape: "inequality", inequality: "x^2/2 - 2 < y <= 1", style: "crosshatch", color: "#d35400", tone: 0.3 },
+        { id: "under", kind: "region", shape: "between", f: "sin(x)", domain: { min: 2, max: 5 }, color: "#1f5fbf" },
+        { id: "sine", kind: "function", expr: "sin(x)", color: "#1f5fbf" },
+        { id: "broken", kind: "region", shape: "between", f: "x", g: "2*(", color: "#000000" },
+      ],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {
@@ -87,6 +103,7 @@ function render(c: Case): { canvas: Canvas; errors: string[] } {
 describe("clean renderer visual regression", () => {
   it("reports invalid expressions of visible items only", () => {
     expect(render(CASES.find((c) => c.name === "breaks-no-grid")!).errors).toEqual(["broken"]);
+    expect(render(CASES.find((c) => c.name === "shading")!).errors).toEqual(["broken"]);
   });
 
   for (const c of CASES) {

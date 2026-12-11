@@ -5,8 +5,8 @@
  * a scene with a typo in an expression is still a valid scene (the UI shows
  * the error next to the item).
  *
- * Later steps add item kinds (regions, points, labels, parameters, 3D) to the
- * `items` union.
+ * Later steps add item kinds (points, labels, parameters, 3D) to the `items`
+ * union.
  */
 import { z } from "zod";
 
@@ -25,6 +25,11 @@ export const ViewSchema = z
 
 export const PaperSchema = z.enum(["plain", "squared"]);
 
+/** Limits x to min ≤ x ≤ max (either end may be left open). */
+export const DomainSchema = z
+  .object({ min: z.number().finite().optional(), max: z.number().finite().optional() })
+  .refine((d) => d.min === undefined || d.max === undefined || d.min < d.max, { message: "min must be less than max." });
+
 /** A graph y = f(x). */
 export const FunctionItemSchema = z
   .object({
@@ -35,14 +40,61 @@ export const FunctionItemSchema = z
     color: ColorSchema.default("#1f5fbf"),
     visible: z.boolean().default(true),
     /** Draw only for min ≤ x ≤ max. */
-    domain: z
-      .object({ min: z.number().finite().optional(), max: z.number().finite().optional() })
-      .refine((d) => d.min === undefined || d.max === undefined || d.min < d.max, { message: "min must be less than max." })
-      .optional(),
+    domain: DomainSchema.optional(),
   })
   .strict();
 
-export const ItemSchema = z.discriminatedUnion("kind", [FunctionItemSchema]);
+/**
+ * How a region is shaded: parallel pencil lines, two layers of them crossing,
+ * or a soft smudged tone.
+ */
+export const ShadingStyleSchema = z.enum(["hatch", "crosshatch", "smudge"]);
+
+const regionFields = {
+  id: z.string().min(1),
+  kind: z.literal("region"),
+  color: ColorSchema.default("#1f5fbf"),
+  visible: z.boolean().default(true),
+  style: ShadingStyleSchema.default("hatch"),
+  /** How dark the shading is: 0 = light, 1 = dark (denser lines, more pencil). */
+  tone: z.number().min(0).max(1).default(0.5),
+  /** Direction of the hatching on the page, in degrees counter-clockwise from the x-axis. */
+  angle: z.number().finite().default(45),
+  /** Shade only for min ≤ x ≤ max. */
+  domain: DomainSchema.optional(),
+};
+
+/**
+ * The region between the graphs of `f` and `g` (whichever is on top), for
+ * example the area under a curve (`g` = 0, the x-axis) or between two curves.
+ * Use `domain` for the x-range, as in "from x = 0 to x = 2".
+ */
+export const BetweenRegionSchema = z
+  .object({
+    ...regionFields,
+    shape: z.literal("between"),
+    f: z.string(),
+    g: z.string().default("0"),
+  })
+  .strict();
+
+/**
+ * The points satisfying an inequality in y: `y > 2x + 1`, `y <= sin(x)` or
+ * `x^2 < y < x + 2`. The boundary is drawn too: dashed where the inequality
+ * is strict (the boundary is not part of the region), solid where it is not.
+ */
+export const InequalityRegionSchema = z
+  .object({
+    ...regionFields,
+    shape: z.literal("inequality"),
+    inequality: z.string(),
+  })
+  .strict();
+
+/** A shaded region of the plane. */
+export const RegionItemSchema = z.discriminatedUnion("shape", [BetweenRegionSchema, InequalityRegionSchema]);
+
+export const ItemSchema = z.discriminatedUnion("kind", [FunctionItemSchema, RegionItemSchema]);
 
 export const SceneSchema = z
   .object({
@@ -69,7 +121,12 @@ export const SceneSchema = z
 
 export type View = z.infer<typeof ViewSchema>;
 export type Paper = z.infer<typeof PaperSchema>;
+export type Domain = z.infer<typeof DomainSchema>;
 export type FunctionItem = z.infer<typeof FunctionItemSchema>;
+export type ShadingStyle = z.infer<typeof ShadingStyleSchema>;
+export type BetweenRegion = z.infer<typeof BetweenRegionSchema>;
+export type InequalityRegion = z.infer<typeof InequalityRegionSchema>;
+export type RegionItem = z.infer<typeof RegionItemSchema>;
 export type Item = z.infer<typeof ItemSchema>;
 export type Scene = z.infer<typeof SceneSchema>;
 /** A scene as written by hand or by Claude: defaults may be left out. */
