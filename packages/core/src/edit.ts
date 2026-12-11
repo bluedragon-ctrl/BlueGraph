@@ -78,7 +78,7 @@ const TANGENT_FIELDS = ["f", "at", "color", "visible"] as const;
 const IMPLICIT_FIELDS = ["equation", "color", "visible"] as const;
 const PARAMETRIC_FIELDS = ["x", "y", "tMin", "tMax", "color", "visible"] as const;
 const POLAR_FIELDS = ["r", "tMin", "tMax", "color", "visible"] as const;
-const SURFACE_FIELDS = ["expr", "color", "visible"] as const;
+const SURFACE_FIELDS = ["expr", "color", "style", "visible"] as const;
 
 /** The patch fields an item takes. A region takes f, g and inequality whatever its shape (see `patchItem`). */
 export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
@@ -318,11 +318,13 @@ export interface SurfaceInput {
   expr?: string;
   id?: string;
   color?: string;
+  /** How the pencil look shades it (default crosshatch). */
+  style?: ShadingStyle;
 }
 
 /** A new surface z = f(x, y) of a 3D scene. */
 export function newSurface(scene: Scene, input: SurfaceInput = {}): SurfaceItem {
-  return { id: input.id ?? nextItemId(scene, "s"), kind: "surface", expr: input.expr ?? "", color: input.color ?? nextColor(scene), visible: true };
+  return { id: input.id ?? nextItemId(scene, "s"), kind: "surface", expr: input.expr ?? "", color: input.color ?? nextColor(scene), style: input.style ?? "crosshatch", visible: true };
 }
 
 /** Same expression text, ignoring spaces and a leading `y =`: `x^2` matches `y = x ^ 2`. */

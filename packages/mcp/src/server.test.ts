@@ -114,12 +114,12 @@ describe("BlueGraph MCP server", () => {
     expect((await call("export", { path: join(dir, "graph.txt") })).isError).toBe(true);
   });
 
-  it("draws a surface in a 3D graph and shows it clean", async () => {
+  it("draws a surface in a 3D graph and shows it in pencil", async () => {
     expect(textOf(await call("new_graph", { dimension: "3d", zMin: -3, zMax: 3 }))).toMatch(/New empty 3D graph/);
     expect(textOf(await call("add_surface", { expr: "x^2/5 - y^2/5" }))).toBe("Added s1: surface z = x^2/5 - y^2/5 (#1f5fbf).");
     const result = await call("get_graph");
     expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
-    expect(textOf(result)).toMatch(/Picture: 720 × 600 px, clean look \(3D graphs have no pencil look yet\)\./);
+    expect(textOf(result)).toMatch(/Picture: 720 × 600 px, pencil look\./);
     expect(textOf(result)).toMatch(/"dimension":"3d"/);
     const wrong = await call("add_function", { expr: "x" });
     expect(wrong.isError).toBe(true);

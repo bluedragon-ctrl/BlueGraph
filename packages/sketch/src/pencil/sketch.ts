@@ -21,6 +21,7 @@ import { axisLayout, isCurve, type ItemError } from "../clean/render.js";
 import { DASH, DASH_GAP, dashPolyline, hatchLayers, hatchSegments, screenRegion, type HatchLayer } from "../shading.js";
 import { textStrokes } from "../clean/glyphs.js";
 import { handCurve, handLine, rulerLine, simplify, wobble } from "./hand.js";
+import { sketchScene3D } from "./sketch3d.js";
 import { createRng, hashString, mixSeed, type Rng } from "./random.js";
 
 export interface PencilTheme {
@@ -110,7 +111,7 @@ const TICK = 3;
 const ARROW_LENGTH = 9;
 const ARROW_HALF = 3.5;
 
-interface Pen {
+export interface Pen {
   color: string;
   width: number;
   opacity: number;
@@ -121,17 +122,13 @@ interface Pen {
 }
 
 /**
- * Plans the pencil drawing of `scene`. 3D scenes have no pencil look yet
- * (step 13): they get blank paper, and the app and the MCP server show them
- * clean.
+ * Plans the pencil drawing of `scene`; 3D scenes go to `sketchScene3D`.
  */
 export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing {
   const { width, height } = options;
   const pr = options.pixelRatio ?? 1;
   const theme = { ...DEFAULT_PENCIL_THEME, ...options.theme };
-  if (scene.dimension === "3d") {
-    return { width: Math.round(width * pr), height: Math.round(height * pr), paper: theme.paper, squares: null, strokes: [], clips: [], errors: [] };
-  }
+  if (scene.dimension === "3d") return sketchScene3D(scene, options, theme);
   const looseness = 1 - scene.neatness;
   const t = createViewTransform(scene.view, width, height);
   const layout = axisLayout(t);
@@ -289,7 +286,7 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
  * stroke with its own wobble; more of both when loose. `add` takes the
  * strokes (with the pen when it gets a third argument).
  */
-function handwrite(
+export function handwrite(
   p: { text: string; x: number; y: number; size: number },
   pen: Pen,
   looseness: number,
@@ -419,7 +416,7 @@ function arrowhead(tip: Vec2, dir: Vec2, looseness: number, rng: Rng, add: (poin
 }
 
 /** A pencil stroke along `points` (CSS pixels), scaled to device pixels. */
-function toStroke(points: readonly Vec2[], pen: Pen, pr: number, seed: number): SanitizedStroke | null {
+export function toStroke(points: readonly Vec2[], pen: Pen, pr: number, seed: number): SanitizedStroke | null {
   if (points.length === 0) return null;
   const simple = simplify(points, 0.15);
   const [first, ...rest] = simple.map(([x, y]): Vec2 => [x * pr, y * pr]);

@@ -42,7 +42,6 @@ always drawn as a cube, seen through a camera (azimuth: degrees around the z-axi
 default 30; elevation: degrees above the xy-plane, default 25; zoom, default 1). add_surface draws z = f(x, y),
 such as "x^2 - y^2" or "sin(x)*cos(y)"; it is cut off at the top and bottom of the box. Parameters work in 3D too.
 A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces to 3D ones.
-3D graphs are drawn clean for now (their pencil look comes later).
 
 Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
 
@@ -77,7 +76,7 @@ const ShadingFields = {
 };
 
 const RenderFields = {
-  look: z.enum(["pencil", "clean"]).optional().describe("pencil (default): how the student sees it at rest; clean: the fast vector drawing. 3D graphs are always clean for now."),
+  look: z.enum(["pencil", "clean"]).optional().describe("pencil (default): how the student sees it at rest; clean: the fast vector drawing. 3D graphs have the pencil look too: contour lines and shaded tone (hatching, cross-hatching or smudge, see add_surface)."),
   width: z.number().int().positive().optional().describe("Width in pixels; by default it follows the view so both axes have the same scale (3D: 720 × 600)."),
   height: z.number().int().positive().optional().describe("Height in pixels."),
 };
@@ -230,6 +229,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         expr: z.string().describe('The right-hand side of z = ..., an expression in x and y. A leading "z =" is accepted.'),
         id: z.string().min(1).optional().describe("A name for the item (default s1, s2, ...)."),
         color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
+        style: ShadingFields.style.describe("How the pencil look shades the surface: one layer of lines, crossing layers where it is darker, or a soft smudged tone (default crosshatch)."),
       },
     },
     async (args) => edited(session, session.addSurface(args)),
@@ -331,7 +331,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         "Giving a between-region an inequality (or an inequality region f) changes its kind. " +
         "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
         "labels x, y, text, color, visible; tangents f, at, color, visible; implicit curves equation, color, visible; " +
-        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, visible.",
+        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, visible.",
       inputSchema: {
         id: z.string().describe("The item to change."),
         expr: z.string().optional(),
@@ -405,7 +405,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
       const image = renderScene(scene, { look: look as Look | undefined, width, height });
       const problems = sceneProblems(scene);
       const lines = [
-        `Picture: ${image.width} × ${image.height} px, ${image.look} look${scene.dimension === "3d" && look !== "clean" ? " (3D graphs have no pencil look yet)" : ""}.`,
+        `Picture: ${image.width} × ${image.height} px, ${image.look} look.`,
         scene.items.length > 0 ? `Items:\n${scene.items.map((i) => `- ${describeItem(i)}`).join("\n")}` : "The graph has no items yet.",
         ...(problems.length > 0 ? [`These items cannot be drawn:\n${problems.map((p) => `- ${p}`).join("\n")}`] : []),
         `Scene:\n${JSON.stringify(scene)}`,

@@ -267,6 +267,8 @@ export const SurfaceItemSchema = z
     /** The right-hand side, for example `x^2 - y^2` (a leading `z =` is accepted too). */
     expr: z.string(),
     color: ColorSchema.default("#1f5fbf"),
+    /** How the pencil look shades it: lines in one direction, crossing layers where darker, or a smudged tone. */
+    style: ShadingStyleSchema.default("crosshatch"),
     visible: z.boolean().default(true),
   })
   .strict();

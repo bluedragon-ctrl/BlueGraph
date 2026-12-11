@@ -1,7 +1,6 @@
 /**
  * Headless rendering of a scene to PNG with @napi-rs/canvas: the same clean
  * and pencil renderers the app uses, so Claude sees what the student sees.
- * 3D scenes are drawn clean until they get a pencil look (step 13).
  */
 import type { Scene, View } from "@bluegraph/core";
 import { createBrushRenderer, type BrushRenderer, type CanvasFactory, type Context2DLike, type VectorContext2DLike } from "@bluegraph/pencil";
@@ -25,7 +24,7 @@ export interface RenderedImage {
   /** Size of the PNG in pixels. */
   width: number;
   height: number;
-  /** The look it was drawn in (3D scenes are always clean for now). */
+  /** The look it was drawn in. */
   look: Look;
   /** Visible items whose expressions could not be read. */
   errors: ItemError[];
@@ -72,7 +71,7 @@ let brushes: BrushRenderer | null = null;
 /** Renders `scene` to a PNG. */
 export function renderScene(scene: Scene, options: RenderOptions = {}): RenderedImage {
   const { width, height } = scene.dimension === "3d" ? imageSize3D(options.width, options.height) : imageSize(scene.view, options.width, options.height);
-  const look: Look = scene.dimension === "3d" ? "clean" : (options.look ?? "pencil");
+  const look: Look = options.look ?? "pencil";
   const scale = Math.min(4, Math.max(0.25, options.scale ?? 1));
   const canvas = createCanvas(Math.round(width * scale), Math.round(height * scale));
   const ctx = canvas.getContext("2d");
