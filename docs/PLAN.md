@@ -1,0 +1,128 @@
+# BlueGraph – plan
+
+BlueGraph is a browser app for school students (elementary and high school) to
+draw graphs of functions in 2D and 3D, with shading. Everything is drawn so it
+looks like **coloured pencil on paper**. Claude can control it through a
+**local MCP server**.
+
+This file is the source of truth for the roadmap. Each step below is meant to
+be one Claude Code session and one pull request. Tick the box in the same PR
+that finishes the step.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| UI language | English. Expressions use English notation: decimal point (`2.5`), `tan`, `cot`, `ln`, `log`, `sqrt`, `abs`, `^`. |
+| Claude control | Local MCP server over stdio (Claude Desktop / Claude Code), like Vanbot. The browser shows the graph live while Claude works. No hosting, no API key. |
+| Main users | Students exploring live: sliders, zoom, pan, orbit, "being drawn" animation come before print or export features. |
+| 2D | Functions `y = f(x)`, shaded regions, points, labels, tangents, parameters; later implicit, parametric and polar curves. |
+| 3D | Surfaces `z = f(x, y)`; basic solids (cube, cuboid, prism, pyramid, cylinder, cone, sphere); solids of revolution; sections: plane cuts of solids, surface slices (traces, contour lines), conic sections. |
+| Pencils | Graphite for axes, ticks and grid; coloured pencils for graphs and shading. |
+| Paper | Plain paper (fine grain) and squared school notebook paper (faint 5 mm squares). |
+| Neatness | A slider from ruler-precise to loose sketch (hand wobble, overshoot, small gaps). |
+| Shading | Hatching, cross-hatching (tone = number of layers and density), smudged tone. |
+| Painting engine | Copy Vanbot's `packages/paint` into `packages/pencil`, noting the source commit (`bluedragon-ctrl/vanbot@5bfa49874e716e32a34ef820bf4c972a1403d901`). Free to tune it for graphs. |
+
+## Architecture
+
+```
+scene (JSON, zod schema)   ← edited by the UI and by the MCP tools
+   │  core: parse expressions (mathjs), adaptive sampling, breaks and domain gaps,
+   │        regions, intersections, zeros, extrema; 3D meshes and plane sections
+   ▼
+geometry (polylines and polygons in world coordinates; 3D: mesh + camera)
+   │  sketch: projection, visible lines / hidden lines, hand wobble (neatness),
+   │          ruler-straight axes, hatch generation clipped to polygons, tone → hatching
+   ▼
+strokes ──► CLEAN renderer: fast vector canvas; shown while dragging or orbiting
+        └─► PENCIL renderer: packages/pencil in a Web Worker (OffscreenCanvas);
+            shown when interaction stops; optional "being drawn" animation
+```
+
+Main rule: **Claude never draws strokes.** It edits the scene in maths
+coordinates. Rendering is deterministic (seeded), so the same scene always
+gives the same picture, in the browser and in Node.
+
+### Packages (npm workspaces, TypeScript, Vite, vitest)
+
+| Package | Role | DOM? |
+|---|---|---|
+| `packages/core` | Scene schema, expression parsing and evaluation, sampling, analysis, 3D geometry and sections. | No |
+| `packages/pencil` | Copy of `@vanbot/paint` (stamping brush engine, pencil medium, papers). | No |
+| `packages/sketch` | Geometry → strokes: wobble, hatching, cross-hatching, smudge, 3D tone → hatching. | No |
+| `packages/app` | Browser UI (Vite, vanilla TypeScript unless a step says otherwise). | Yes |
+| `packages/mcp` | stdio MCP server: holds the scene, renders headlessly with `@napi-rs/canvas`, returns PNG + JSON, serves the live view. | No |
+
+### MCP tools (draft)
+
+- `new_graph` – clear; set 2D or 3D, ranges, paper, neatness.
+- `set_view` – ranges, grid, axes, paper, neatness, camera (3D).
+- `add_function`, `add_region` (under a curve, between curves, inequality; shading style), `add_point`, `add_label`, `add_tangent`, `add_parameter` (slider).
+- `add_surface`, `add_solid`, `add_revolution`, `add_section` (plane cut, surface slice, conic section).
+- `update_item`, `remove_item`, `set_scene` (whole scene at once).
+- `get_graph` – scene JSON and the rendered PNG, so Claude sees the result.
+- `analyze` – zeros, extrema, intersections, so Claude can explain them.
+- `export` – PNG / scene JSON to a file.
+
+### Known risks
+
+1. **Pencil rendering speed.** Measured: ~130 ms for 30 pencil strokes (warm, Node). A hatched region or a 3D surface needs hundreds to thousands of strokes. Mitigation: clean renderer while interacting, pencil in a worker after a short pause, cache per item, maybe a cheaper dedicated hatch-line renderer.
+2. **Curves look too perfect.** The pencil engine draws exact paths; the sketch layer adds low-frequency wobble and overshoot driven by the neatness slider.
+3. **Hatching must stay inside regions.** Clip hatch lines to polygons (even-odd) before turning them into strokes; keep the engine's tapered ends.
+4. **Maths edge cases.** Breaks (`1/x`, `tan x`), domain gaps (`sqrt x`, `ln x`), very steep curves, friendly error messages.
+5. **3D in pencil.** Software depth buffer for visible-line extraction and tone; hidden solid edges drawn dashed (school convention).
+
+## Working with Claude Code
+
+- Start a session with: *"Implement step N of docs/PLAN.md."*
+- One step = one branch = one PR. CI (typecheck, tests, build) must be green.
+- Visual changes: add or update reference images (pattern from Vanbot's `visual.test.ts`) and put a screenshot in the PR description.
+- Tick the step's box in this file within the PR. If a decision changes, update the Decisions table.
+
+## Steps
+
+### Foundation
+
+- [x] **0. Plan and context** – this file, `CLAUDE.md`, README.
+- [ ] **1. Monorepo setup** – npm workspaces, `tsconfig.base.json`, vitest, empty Vite app in `packages/app`, GitHub Actions CI (typecheck, test, build).
+  *Done when:* `npm test` and `npm run build` pass locally and in CI.
+- [ ] **2. Pencil engine** – copy Vanbot `packages/paint` to `packages/pencil` (`@bluegraph/pencil`) with its tests and reference images; add `ORIGIN.md` with the source commit.
+  *Done when:* its tests, visual tests included, pass in CI.
+
+### 2D graphs
+
+- [ ] **3. Core maths** – scene schema (zod), mathjs-based parsing with friendly errors, adaptive sampling with break and domain-gap detection, world ↔ screen transform.
+  *Done when:* unit tests cover `x^2`, `1/x`, `tan(x)`, `sqrt(x)`, `ln(x)`, `sin(50x)`, invalid input.
+- [ ] **4. Clean 2D renderer** – axes, ticks, numbers, grid, functions on a canvas; the app shows a fixed example scene.
+  *Done when:* reference image test and a screenshot.
+- [ ] **5. App UI v1** – function list (add, edit, remove, colour, show/hide), view ranges, pan and zoom (mouse and touch), inline expression errors.
+  *Done when:* works on desktop and phone; UI tests for the function list.
+- [ ] **6. Pencil look** – `packages/sketch`: geometry → strokes; ruler-straight axes, hand-drawn curves, neatness slider, coloured pencils, plain and squared notebook paper; pencil rendering in a Web Worker; clean ↔ pencil switch (auto-switch after interaction); PNG export.
+  *Done when:* pencil reference images at three neatness levels; no stutter while dragging.
+- [ ] **7. 2D shading** – regions under a curve, between two curves, and inequalities (`y > 2x + 1`); hatching, cross-hatching, smudged tone; polygon clipping.
+  *Done when:* reference image per shading style.
+
+### Claude control
+
+- [ ] **8. MCP server** – `packages/mcp`: headless render with `@napi-rs/canvas`, scene tools from the list above, `get_graph` returns PNG; `.mcp.json` for Claude Code; `npm run mcp-config` for Claude Desktop; smoke test.
+  *Done when:* in Claude Code, "shade the area between x^2 and x+2" produces a correct picture.
+- [ ] **9. Live view** – the MCP server serves the app and pushes scene changes (SSE or WebSocket); edits made in the browser go back to the server so Claude sees them in `get_graph`.
+  *Done when:* the browser updates while Claude works, and Claude sees the user's edits.
+
+### Teaching features
+
+- [ ] **10. Parameters and annotations** – sliders for parameters (`a·x^2 + b`), play/animate a parameter, points, labels (handwritten font), tangent at a point, `analyze` (zeros, extrema, intersections) in UI and MCP; "being drawn" animation.
+- [ ] **11. More curve types** – implicit (`x^2 + y^2 = 25`, marching squares), parametric, polar.
+
+### 3D
+
+- [ ] **12. 3D foundation** – 3D scene model (camera, axes, box), clean three.js preview with orbit (mouse and touch), surfaces `z = f(x, y)`.
+- [ ] **13. 3D pencil pipeline** – software depth buffer; visible mesh lines; lighting → tone → hatching / cross-hatching in screen space; smudged tone option; pencil after orbit stops.
+- [ ] **14. Basic solids** – cube, cuboid, prism, pyramid, cylinder, cone, sphere; outlines and silhouettes in pencil, hidden edges dashed; labels for vertices.
+- [ ] **15. Solids of revolution** – rotate `y = f(x)` on `[a, b]` around the x or y axis; show the generating curve.
+- [ ] **16. Sections** – plane cuts of solids (plane through three points or given by an equation; the section polygon is shaded); surface slices (traces at fixed x / y, contour lines at fixed z); conic sections (cone + plane → circle, ellipse, parabola, hyperbola, with the 2D curve shown beside it).
+
+### Polish
+
+- [ ] **17. Polish** – handwritten labels everywhere, keyboard shortcuts, undo/redo, save/load scene JSON, SVG export, performance pass, user guide in README.
