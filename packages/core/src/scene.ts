@@ -5,10 +5,14 @@
  * a scene with a typo in an expression is still a valid scene (the UI shows
  * the error next to the item).
  *
- * Later steps add item kinds (points, labels, parameters, 3D) to the `items`
- * union.
+ * Parameters (`a`, `b`, …) are items too: expressions may use their names, and
+ * the value of a parameter is part of the scene, so a slider or Claude can
+ * change a whole family of graphs by editing one number.
+ *
+ * Later steps add item kinds (3D) to the `items` union.
  */
 import { z } from "zod";
+import { parameterNameProblem } from "./expression.js";
 
 /** Colour as `#rrggbb`. */
 export const ColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Colour must look like #1f5fbf.");
@@ -100,7 +104,79 @@ export const InequalityRegionSchema = z
 /** A shaded region of the plane. */
 export const RegionItemSchema = z.discriminatedUnion("shape", [BetweenRegionSchema, InequalityRegionSchema]);
 
-export const ItemSchema = z.discriminatedUnion("kind", [FunctionItemSchema, RegionItemSchema]);
+/** Defaults of a new parameter (a slider). */
+export const PARAMETER_DEFAULTS = { value: 1, min: -5, max: 5, step: 0.1 } as const;
+
+/**
+ * A number that expressions may use under its one-letter name, such as the
+ * `a` in `a·x^2`. The slider runs from `min` to `max` in steps of `step`.
+ */
+export const ParameterItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("parameter"),
+    name: z.string().superRefine((name, ctx) => {
+      const problem = parameterNameProblem(name);
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    }),
+    value: z.number().finite().default(PARAMETER_DEFAULTS.value),
+    min: z.number().finite().default(PARAMETER_DEFAULTS.min),
+    max: z.number().finite().default(PARAMETER_DEFAULTS.max),
+    step: z.number().finite().positive().default(PARAMETER_DEFAULTS.step),
+  })
+  .strict()
+  .superRefine((p, ctx) => {
+    if (!(p.min < p.max)) ctx.addIssue({ code: "custom", message: "min must be less than max.", path: ["max"] });
+    else if (p.value < p.min || p.value > p.max) ctx.addIssue({ code: "custom", message: `value must be between min (${p.min}) and max (${p.max}).`, path: ["value"] });
+  });
+
+/** A marked point; the coordinates are expressions, so they may use parameters (`a`, `2a + 1`). */
+export const PointItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("point"),
+    x: z.string(),
+    y: z.string(),
+    /** Written next to the point. */
+    label: z.string().optional(),
+    color: ColorSchema.default("#c0392b"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
+/** Handwritten text with its left end at (x, y). */
+export const LabelItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("label"),
+    x: z.number().finite(),
+    y: z.number().finite(),
+    text: z.string(),
+    color: ColorSchema.default("#38383c"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
+/** The tangent line of the graph y = f at x = `at` (an expression, so it may use parameters). */
+export const TangentItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("tangent"),
+    f: z.string(),
+    at: z.string().default("0"),
+    color: ColorSchema.default("#c0392b"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
+export const ItemSchema = z.discriminatedUnion("kind", [
+  FunctionItemSchema,
+  RegionItemSchema,
+  ParameterItemSchema,
+  PointItemSchema,
+  LabelItemSchema,
+  TangentItemSchema,
+]);
 
 export const SceneSchema = z
   .object({
@@ -123,6 +199,12 @@ export const SceneSchema = z
       if (seen.has(item.id)) ctx.addIssue({ code: "custom", message: `Duplicate item id "${item.id}".`, path: ["items", i, "id"] });
       seen.add(item.id);
     });
+    const names = new Set<string>();
+    scene.items.forEach((item, i) => {
+      if (item.kind !== "parameter") return;
+      if (names.has(item.name)) ctx.addIssue({ code: "custom", message: `Duplicate parameter name "${item.name}".`, path: ["items", i, "name"] });
+      names.add(item.name);
+    });
   });
 
 export type View = z.infer<typeof ViewSchema>;
@@ -133,7 +215,13 @@ export type ShadingStyle = z.infer<typeof ShadingStyleSchema>;
 export type BetweenRegion = z.infer<typeof BetweenRegionSchema>;
 export type InequalityRegion = z.infer<typeof InequalityRegionSchema>;
 export type RegionItem = z.infer<typeof RegionItemSchema>;
+export type ParameterItem = z.infer<typeof ParameterItemSchema>;
+export type PointItem = z.infer<typeof PointItemSchema>;
+export type LabelItem = z.infer<typeof LabelItemSchema>;
+export type TangentItem = z.infer<typeof TangentItemSchema>;
 export type Item = z.infer<typeof ItemSchema>;
+/** Items that are drawn in a pencil colour (all but parameters). */
+export type DrawnItem = Exclude<Item, ParameterItem>;
 export type Scene = z.infer<typeof SceneSchema>;
 /** A scene as written by hand or by Claude: defaults may be left out. */
 export type SceneInput = z.input<typeof SceneSchema>;
@@ -153,4 +241,11 @@ export function parseScene(input: unknown): ParseSceneResult {
 /** An empty 2D scene with all defaults. */
 export function createScene(): Scene {
   return SceneSchema.parse({});
+}
+
+/** The parameters of a scene by name, as expressions get them. */
+export function sceneParams(scene: Pick<Scene, "items">): Record<string, number> {
+  const params: Record<string, number> = {};
+  for (const item of scene.items) if (item.kind === "parameter") params[item.name] = item.value;
+  return params;
 }

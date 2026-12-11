@@ -10,7 +10,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { renderScene, type Look } from "./render.js";
-import { GraphSession, describeItem, sceneProblems, type EditResult } from "./session.js";
+import { GraphSession, describeAnalysis, describeItem, sceneProblems, type EditResult } from "./session.js";
 
 export const SERVER_NAME = "bluegraph";
 export const SERVER_VERSION = "0.1.0";
@@ -27,6 +27,12 @@ Regions: "between" shades the area between f and g (whichever is on top; g defau
 use domain {min, max} for the x-range ("from x = 0 to x = 2"). An inequality region shades y > 2x + 1,
 y <= sin(x) or x^2 < y <= x + 2 and draws its boundary dashed where strict. To shade the area enclosed by two
 curves, use their intersections as the domain.
+
+Parameters: add_parameter makes a one-letter number (a, b, k, ...) that expressions can use, such as "a*x^2 + b".
+Add the parameter first, then the functions that use it; the student gets a slider, and update_item with a new value
+redraws every graph that uses it. Points (add_point; coordinates may use parameters), handwritten labels (add_label),
+and tangents (add_tangent: the tangent line of y = f at x = at) annotate the graph. analyze lists zeros, local maxima
+and minima, y-intercepts and intersections of the visible functions, so you can explain them and mark them with add_point.
 
 Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
 
@@ -149,32 +155,133 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
   );
 
   server.registerTool(
+    "add_parameter",
+    {
+      title: "Add parameter",
+      description:
+        "Adds a parameter: a number with a one-letter name (not x, y or e) that expressions of functions, regions, points and tangents may use, " +
+        'for example name "a" and then add_function "a*x^2". The student sees a slider. Change the value later with update_item. ' +
+        "The item id is the name unless given.",
+      inputSchema: {
+        name: z.string().optional().describe("One letter, such as a, b, k (default: the next free letter)."),
+        value: z.number().optional().describe("Start value (default 1)."),
+        min: z.number().optional().describe("Left end of the slider (default -5)."),
+        max: z.number().optional().describe("Right end of the slider (default 5)."),
+        step: z.number().positive().optional().describe("Slider step (default 0.1)."),
+        id: z.string().min(1).optional(),
+      },
+    },
+    async (args) => edited(session, session.addParameter(args)),
+  );
+
+  server.registerTool(
+    "add_point",
+    {
+      title: "Add point",
+      description: 'Marks a point with a dot and an optional handwritten label next to it. x and y are numbers or expressions in the parameters, e.g. x = 2, y = "a*2^2".',
+      inputSchema: {
+        x: z.union([z.number(), z.string()]).describe("x coordinate."),
+        y: z.union([z.number(), z.string()]).describe("y coordinate."),
+        label: z.string().optional().describe('Text next to the point, e.g. "A" or "(2, 4)".'),
+        id: z.string().min(1).optional().describe("A name for the item (default pt1, pt2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb."),
+      },
+    },
+    async (args) => edited(session, session.addPoint(args)),
+  );
+
+  server.registerTool(
+    "add_label",
+    {
+      title: "Add label",
+      description: "Writes handwritten text on the graph with its left end at (x, y). Letters, digits and the signs ( ) = , : ' / ^ < > * + - . are drawn; other characters are left out.",
+      inputSchema: {
+        text: z.string().describe('The text, e.g. "y = x^2".'),
+        x: z.number().optional().describe("x of the left end of the text (default: middle of the view)."),
+        y: z.number().optional().describe("y of the middle of the text (default: middle of the view)."),
+        id: z.string().min(1).optional().describe("A name for the item (default l1, l2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb (default graphite)."),
+      },
+    },
+    async (args) => edited(session, session.addLabel(args)),
+  );
+
+  server.registerTool(
+    "add_tangent",
+    {
+      title: "Add tangent",
+      description:
+        "Draws the tangent line of the graph y = f(x) at x = at, with a dot at the point of tangency. " +
+        "f defaults to the last function; at may be an expression in the parameters.",
+      inputSchema: {
+        f: z.string().optional().describe('The graph, as the right-hand side of y = ..., e.g. "x^2" (default: the last function).'),
+        at: z.union([z.number(), z.string()]).optional().describe("x of the point of tangency (default 0)."),
+        id: z.string().min(1).optional().describe("A name for the item (default t1, t2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb (default: the colour of the function)."),
+      },
+    },
+    async (args) => edited(session, session.addTangent(args)),
+  );
+
+  server.registerTool(
+    "analyze",
+    {
+      title: "Analyze",
+      description:
+        "Finds, for every visible function, where it crosses the x-axis (zeros), its local maxima and minima and its y-intercept, " +
+        "and where each pair of graphs meet. Looks at the visible x-range (and each function's own domain) unless xMin / xMax are given. " +
+        "Use it to explain a graph or to mark the points with add_point.",
+      inputSchema: {
+        xMin: z.number().optional().describe("Look from this x (default: the left edge of the view)."),
+        xMax: z.number().optional().describe("Look up to this x (default: the right edge of the view)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ xMin, xMax }) => text(describeAnalysis(session.scene, { ...(xMin !== undefined ? { xMin } : {}), ...(xMax !== undefined ? { xMax } : {}) })),
+  );
+
+  server.registerTool(
     "update_item",
     {
       title: "Update item",
       description:
-        "Changes some fields of a function or region; the others stay. Functions have expr, color, visible, domain; " +
+        "Changes some fields of an item; the others stay. Functions have expr, color, visible, domain; " +
         "regions have f, g, inequality, color, visible, style, tone, angle, domain. domain: null removes the x-range. " +
-        "Giving a between-region an inequality (or an inequality region f) changes its kind.",
+        "Giving a between-region an inequality (or an inequality region f) changes its kind. " +
+        "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
+        "labels x, y, text, color, visible; tangents f, at, color, visible.",
       inputSchema: {
         id: z.string().describe("The item to change."),
         expr: z.string().optional(),
         f: z.string().optional(),
         g: z.string().optional(),
         inequality: z.string().optional(),
+        name: z.string().optional(),
+        value: z.number().optional(),
+        min: z.number().optional(),
+        max: z.number().optional(),
+        step: z.number().positive().optional(),
+        x: z.union([z.number(), z.string()]).optional(),
+        y: z.union([z.number(), z.string()]).optional(),
+        label: z.string().nullable().optional(),
+        text: z.string().optional(),
+        at: z.union([z.number(), z.string()]).optional(),
+        color: z.string().optional().describe("Pencil colour as #rrggbb."),
         visible: z.boolean().optional().describe("Show or hide the item."),
-        ...ShadingFields,
+        style: ShadingFields.style,
+        tone: ShadingFields.tone,
+        angle: ShadingFields.angle,
         domain: DomainInput.nullable().optional(),
       },
     },
-    async ({ id, ...patch }) => edited(session, session.updateItem(id, patch)),
+    async ({ id, at, ...patch }) => edited(session, session.updateItem(id, { ...patch, ...(at !== undefined ? { at: String(at) } : {}) })),
   );
 
   server.registerTool(
     "remove_item",
     {
       title: "Remove item",
-      description: "Removes a function or region by id.",
+      description: "Removes an item (function, region, parameter, point, label or tangent) by id. A parameter that expressions still use cannot be removed.",
       inputSchema: { id: z.string() },
       annotations: { destructiveHint: true },
     },
@@ -189,7 +296,9 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         "Replaces the whole scene with a scene document (the JSON get_graph returns; defaults may be left out). " +
         'Example: {"view": {"xMin": -5, "xMax": 5, "yMin": -2, "yMax": 6}, "items": [{"id": "f1", "kind": "function", "expr": "x^2"}, ' +
         '{"id": "r1", "kind": "region", "shape": "between", "f": "x^2", "g": "0", "domain": {"min": 0, "max": 2}}]}. ' +
-        'Regions: shape "between" with f and g, or shape "inequality" with inequality; optional color, style, tone, angle, domain, visible.',
+        'Regions: shape "between" with f and g, or shape "inequality" with inequality; optional color, style, tone, angle, domain, visible. ' +
+        'Other items: {"kind": "parameter", "id": "a", "name": "a", "value": 2, "min": -5, "max": 5, "step": 0.1}, {"kind": "point", "id": "pt1", "x": "1", "y": "a", "label": "A"}, ' +
+        '{"kind": "label", "id": "l1", "x": 1, "y": 2, "text": "hello"}, {"kind": "tangent", "id": "t1", "f": "x^2", "at": "1"}. Put parameters before the items that use them.',
       inputSchema: { scene: z.record(z.string(), z.unknown()).describe("The scene document.") },
       annotations: { destructiveHint: true, idempotentHint: true },
     },

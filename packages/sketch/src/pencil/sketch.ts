@@ -14,8 +14,9 @@
  * the brush engine of `@bluegraph/pencil`. All randomness is seeded from the
  * scene's seed and the item's id: the same scene gives the same strokes.
  */
-import { clipVertically, createViewTransform, functionGeometry, type RegionItem, type Scene, type Vec2, type ViewTransform } from "@bluegraph/core";
+import { clipVertically, createViewTransform, functionGeometry, sceneParams, type RegionItem, type Scene, type Vec2, type ViewTransform } from "@bluegraph/core";
 import type { SanitizedStroke } from "@bluegraph/pencil";
+import { POINT_RADIUS, clipSegment, screenAnnotations } from "../annotations.js";
 import { axisLayout, type ItemError } from "../clean/render.js";
 import { DASH, DASH_GAP, dashPolyline, hatchLayers, hatchSegments, screenRegion, type HatchLayer } from "../shading.js";
 import { textStrokes } from "../clean/glyphs.js";
@@ -127,6 +128,7 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
   const looseness = 1 - scene.neatness;
   const t = createViewTransform(scene.view, width, height);
   const layout = axisLayout(t);
+  const params = sceneParams(scene);
   const strokes: SanitizedStroke[] = [];
   const rngFor = (key: string): Rng => createRng(mixSeed(scene.seed, hashString(key)));
 
@@ -182,7 +184,7 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
   const clips: StrokeClip[] = [];
   for (const item of scene.items) {
     if (item.kind !== "region" || !item.visible) continue;
-    const result = screenRegion(item, t);
+    const result = screenRegion(item, t, params);
     if (!result.ok) {
       errors.push({ id: item.id, error: result.error, field: result.field });
       continue;
@@ -214,7 +216,7 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
   // Functions: coloured pencils, free-hand.
   for (const item of scene.items) {
     if (item.kind !== "function" || !item.visible) continue;
-    const geometry = functionGeometry(item, scene.view, width, height);
+    const geometry = functionGeometry(item, scene.view, width, height, params);
     if (!geometry.ok) {
       errors.push({ id: item.id, error: geometry.error });
       continue;
@@ -228,23 +230,32 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
     }
   }
 
+  // Tangents (along a ruler), points (a small scribbled dot) and handwriting, over the graphs.
+  const notes = screenAnnotations(scene, t, params);
+  errors.push(...notes.errors);
+  for (const { item, line } of notes.tangents) {
+    const rng = rngFor(`item:${item.id}`);
+    const visible = clipSegment(line[0], line[1], width, height, 12);
+    if (!visible) continue;
+    const pen = { color: item.color, width: theme.curveWidth * 0.85, opacity: theme.curveOpacity };
+    for (const p of rulerLine(visible[0], visible[1], { looseness, rng })) add(p, pen, rng);
+  }
+  for (const { item, at } of [...notes.tangents, ...notes.points]) {
+    const rng = rngFor(`dot:${item.id}`);
+    add(scribbledDot(at, POINT_RADIUS + 0.6, looseness, rng), { color: item.color, width: theme.curveWidth * 0.9, opacity: 1 }, rng);
+  }
+  for (const { item, label } of notes.points) {
+    if (label) handwrite(label, { color: item.color, width: theme.labelWidth + 0.15, opacity: 0.95 }, looseness, rngFor(`text:${item.id}`), add);
+  }
+  for (const { item, text } of notes.labels) {
+    handwrite(text, { color: item.color, width: theme.labelWidth + 0.15, opacity: 0.95 }, looseness, rngFor(`text:${item.id}`), add);
+  }
+
   // Numbers and axis names: by hand, each label a little rotated and shifted when loose.
   if (scene.axes) {
     const rng = rngFor("labels");
     const pen = { color: theme.graphite, width: theme.labelWidth, opacity: 0.9 };
-    for (const label of layout.labels) {
-      const angle = ((looseness * 4 * Math.PI) / 180) * rng.signed();
-      const dx = looseness * 0.8 * rng.signed();
-      const dy = looseness * 0.8 * rng.signed();
-      const cx = label.x;
-      const cy = label.y + FONT / 2;
-      const cos = Math.cos(angle);
-      const sin = Math.sin(angle);
-      for (const glyph of textStrokes(label.text, label.x, label.y, FONT)) {
-        const turned = glyph.map(([x, y]): Vec2 => [cx + dx + (x - cx) * cos - (y - cy) * sin, cy + dy + (x - cx) * sin + (y - cy) * cos]);
-        add(wobble(turned, { amplitude: 0.15 + 0.35 * looseness, wavelength: 7, seed: rng.int() }), pen, rng);
-      }
-    }
+    for (const label of layout.labels) handwrite({ ...label, size: FONT }, pen, looseness, rng, (p) => add(p, pen, rng));
   }
 
   let squares: PaperSquares | null = null;
@@ -264,6 +275,46 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
     clips,
     errors: errors.sort((a, b) => scene.items.findIndex((i) => i.id === a.id) - scene.items.findIndex((i) => i.id === b.id)),
   };
+}
+
+/**
+ * Text by hand: the whole text a little rotated and shifted, each glyph
+ * stroke with its own wobble; more of both when loose. `add` takes the
+ * strokes (with the pen when it gets a third argument).
+ */
+function handwrite(
+  p: { text: string; x: number; y: number; size: number },
+  pen: Pen,
+  looseness: number,
+  rng: Rng,
+  add: (points: Vec2[], pen: Pen, rng: Rng) => void,
+): void {
+  const angle = ((looseness * 4 * Math.PI) / 180) * rng.signed();
+  const dx = looseness * 0.8 * rng.signed();
+  const dy = looseness * 0.8 * rng.signed();
+  const cx = p.x;
+  const cy = p.y + p.size / 2;
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  for (const glyph of textStrokes(p.text, p.x, p.y, p.size)) {
+    const turned = glyph.map(([x, y]): Vec2 => [cx + dx + (x - cx) * cos - (y - cy) * sin, cy + dy + (x - cx) * sin + (y - cy) * cos]);
+    add(wobble(turned, { amplitude: 0.15 + 0.35 * looseness, wavelength: 7, seed: rng.int() }), pen, rng);
+  }
+}
+
+/** A filled dot as a pencil would make it: a small spiral from the edge to the middle. */
+function scribbledDot(at: Vec2, radius: number, looseness: number, rng: Rng): Vec2[] {
+  const turns = 2.25;
+  const steps = 18;
+  const start = rng.range(0, Math.PI * 2);
+  const out: Vec2[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const f = i / steps;
+    const a = start + f * turns * Math.PI * 2;
+    const r = radius * (1 - 0.85 * f) * (1 + 0.12 * looseness * rng.signed());
+    out.push([at[0] + r * Math.cos(a), at[1] + r * Math.sin(a)]);
+  }
+  return out;
 }
 
 /**

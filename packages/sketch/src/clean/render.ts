@@ -10,7 +10,10 @@
 import {
   createViewTransform,
   functionGeometry,
+  sceneParams,
+  type AnnotationField,
   type ExpressionError,
+  type Params,
   type RegionField,
   type RegionItem,
   type Scene,
@@ -18,6 +21,7 @@ import {
   type ViewTransform,
 } from "@bluegraph/core";
 import type { VectorContext2DLike } from "@bluegraph/pencil";
+import { POINT_RADIUS, screenAnnotations, type TextPlacement } from "../annotations.js";
 import { DASH, DASH_GAP, dashPolyline, hatchLayers, hatchSegments, screenRegion } from "../shading.js";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
@@ -57,7 +61,7 @@ export interface CleanRenderOptions {
 export interface ItemError {
   id: string;
   error: ExpressionError;
-  field?: RegionField;
+  field?: RegionField | AnnotationField;
 }
 
 export interface CleanRenderResult {
@@ -91,6 +95,7 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
   const theme = { ...DEFAULT_CLEAN_THEME, ...options.theme };
   const t = createViewTransform(scene.view, width, height);
   const px = new PixelGrid(pr);
+  const params = sceneParams(scene);
 
   ctx.save();
   ctx.setTransform(pr, 0, 0, pr, 0, 0);
@@ -108,7 +113,7 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
   // Shading lies under the axes and the graphs.
   for (const item of scene.items) {
     if (item.kind !== "region" || !item.visible) continue;
-    const error = drawRegion(ctx, item, t, theme);
+    const error = drawRegion(ctx, item, t, theme, params);
     if (error) errors.push(error);
   }
 
@@ -116,7 +121,7 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
 
   for (const item of scene.items) {
     if (item.kind !== "function" || !item.visible) continue;
-    const geometry = functionGeometry(item, scene.view, width, height);
+    const geometry = functionGeometry(item, scene.view, width, height, params);
     if (!geometry.ok) {
       errors.push({ id: item.id, error: geometry.error });
       continue;
@@ -135,6 +140,11 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
     ctx.stroke();
   }
 
+  // Tangents, points and handwriting lie over the graphs.
+  const notes = screenAnnotations(scene, t, params);
+  errors.push(...notes.errors);
+  drawAnnotations(ctx, notes, theme);
+
   if (scene.axes) drawLabels(ctx, layout, theme);
   ctx.restore();
   // Report errors in scene order.
@@ -150,8 +160,8 @@ function regionAlpha(item: RegionItem): { fill: number; lines: number } {
 }
 
 /** A tinted region with its hatch lines and boundaries; returns the error if it cannot be read. */
-function drawRegion(ctx: VectorContext2DLike, item: RegionItem, t: ViewTransform, theme: CleanTheme): ItemError | null {
-  const result = screenRegion(item, t);
+function drawRegion(ctx: VectorContext2DLike, item: RegionItem, t: ViewTransform, theme: CleanTheme, params: Params): ItemError | null {
+  const result = screenRegion(item, t, params);
   if (!result.ok) return { id: item.id, error: result.error, field: result.field };
   const { polygons, boundaries } = result.region;
   const alpha = regionAlpha(item);
@@ -192,6 +202,45 @@ function drawRegion(ctx: VectorContext2DLike, item: RegionItem, t: ViewTransform
   ctx.stroke();
   ctx.restore();
   return null;
+}
+
+/** Tangents, points and labels. */
+function drawAnnotations(ctx: VectorContext2DLike, notes: ReturnType<typeof screenAnnotations>, theme: CleanTheme): void {
+  for (const { item, line } of notes.tangents) {
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = theme.curveWidth * 0.8;
+    ctx.beginPath();
+    ctx.moveTo(...line[0]);
+    ctx.lineTo(...line[1]);
+    ctx.stroke();
+  }
+  for (const { item, at } of [...notes.tangents, ...notes.points]) {
+    // A dot with a halo in the paper colour, so it stays readable on top of lines.
+    ctx.beginPath();
+    ctx.arc(at[0], at[1], POINT_RADIUS + 1.5, 0, Math.PI * 2);
+    ctx.fillStyle = theme.background;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(at[0], at[1], POINT_RADIUS, 0, Math.PI * 2);
+    ctx.fillStyle = item.color;
+    ctx.fill();
+  }
+  for (const { item, label } of notes.points) if (label) drawText(ctx, label, item.color, theme);
+  for (const { item, text } of notes.labels) drawText(ctx, text, item.color, theme);
+}
+
+/** Handwriting in the single-stroke font, with a halo in the background colour. */
+function drawText(ctx: VectorContext2DLike, p: TextPlacement, color: string, theme: CleanTheme): void {
+  ctx.beginPath();
+  for (const stroke of textStrokes(p.text, p.x, p.y, p.size)) {
+    stroke.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  }
+  ctx.strokeStyle = theme.background;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.3 + (p.size - 10) * 0.02;
+  ctx.stroke();
 }
 
 interface Label {

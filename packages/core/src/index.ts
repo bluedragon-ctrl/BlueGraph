@@ -11,35 +11,50 @@ export {
   FunctionItemSchema,
   InequalityRegionSchema,
   ItemSchema,
+  LabelItemSchema,
+  PARAMETER_DEFAULTS,
   PaperSchema,
+  ParameterItemSchema,
+  PointItemSchema,
   REGION_DEFAULTS,
   RegionItemSchema,
   SceneSchema,
   ShadingStyleSchema,
+  TangentItemSchema,
   ViewSchema,
   createScene,
   parseScene,
+  sceneParams,
   type BetweenRegion,
   type Domain,
+  type DrawnItem,
   type FunctionItem,
   type InequalityRegion,
   type Item,
+  type LabelItem,
   type Paper,
+  type ParameterItem,
   type ParseSceneResult,
+  type PointItem,
   type RegionItem,
   type Scene,
   type SceneInput,
   type ShadingStyle,
+  type TangentItem,
   type View,
 } from "./scene.js";
 export {
   EXPRESSION_FUNCTIONS,
   compileExpression,
   compileFunction,
+  evaluateConstant,
+  isParameterName,
+  parameterNameProblem,
   type CompileOptions,
   type CompileResult,
   type CompiledExpression,
   type ExpressionError,
+  type Params,
 } from "./expression.js";
 export { clipVertically, sampleFunction, type SampleOptions, type SampledCurve } from "./sampling.js";
 export {
@@ -51,7 +66,18 @@ export {
   type ViewRange,
   type ViewTransform,
 } from "./view.js";
-export { functionGeometry, type FunctionGeometry } from "./geometry.js";
+export {
+  derivative,
+  functionGeometry,
+  pointGeometry,
+  tangentGeometry,
+  type AnnotationField,
+  type FunctionGeometry,
+  type PointGeometry,
+  type TangentGeometry,
+  type TangentShape,
+} from "./geometry.js";
+export { analyzeScene, formatValue, type AnalysisOptions, type AnalysisPoint, type FunctionAnalysis, type Intersections, type SceneAnalysis } from "./analysis.js";
 export { parseInequality, type InequalityBound, type InequalityResult, type ParsedInequality } from "./inequality.js";
 export {
   regionGeometry,
@@ -62,12 +88,16 @@ export {
   type RegionShape,
   type ShadeOptions,
 } from "./region.js";
-export { PENCIL_COLORS, nextColor, nextItemId } from "./naming.js";
+export { PENCIL_COLORS, nextColor, nextItemId, nextParameterName } from "./naming.js";
 export {
   addItem,
   itemErrors,
   newFunction,
+  newLabel,
+  newParameter,
+  newPoint,
   newRegion,
+  newTangent,
   patchFields,
   patchItem,
   removeItem,
@@ -78,5 +108,9 @@ export {
   type FunctionInput,
   type ItemField,
   type ItemPatch,
+  type LabelInput,
+  type ParameterInput,
+  type PointInput,
   type RegionInput,
+  type TangentInput,
 } from "./edit.js";

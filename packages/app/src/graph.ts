@@ -39,6 +39,8 @@ export interface GraphHandle {
   fitView(view: View): void;
   readonly look: Look;
   setLook(look: Look): void;
+  /** Paints the pencil picture again, stroke by stroke, as if it were being drawn (pencil look only). */
+  replay(): void;
   /** The graph as a PNG in the current look, at twice the screen size; null if it has no size yet. */
   exportPng(): Promise<Blob | null>;
   destroy(): void;
@@ -75,6 +77,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   function setPencilState(state: "off" | "waiting" | "drawing" | "shown"): void {
     container.dataset.pencil = state;
     overlay.classList.toggle("is-shown", state === "shown");
+    if (state !== "drawing") overlay.classList.remove("is-replaying");
   }
 
   /** The scene or the size changed: show the clean drawing and start over with the pencil one. */
@@ -107,6 +110,38 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
         overlay.height = bitmap.height;
         overlay.getContext("2d")!.drawImage(bitmap, 0, 0);
         bitmap.close();
+        setPencilState("shown");
+      },
+      (error: unknown) => {
+        console.error("Pencil rendering failed:", error);
+        if (started === version) setPencilState("off");
+      },
+    );
+  }
+
+  function replay(): void {
+    if (!pencil || look !== "pencil" || width === 0 || height === 0) return;
+    idle.cancel();
+    version++;
+    const started = version;
+    const size = { width, height, pixelRatio: Math.min(PENCIL_MAX_PIXEL_RATIO, win.devicePixelRatio || 1) };
+    setPencilState("drawing");
+    // Each frame covers the clean drawing (it holds the paper), so the picture seems to grow on the paper.
+    const show = (bitmap: ImageBitmap) => {
+      if (started !== version) return bitmap.close();
+      overlay.width = bitmap.width;
+      overlay.height = bitmap.height;
+      overlay.getContext("2d")!.drawImage(bitmap, 0, 0);
+      bitmap.close();
+      overlay.classList.add("is-shown", "is-replaying");
+    };
+    pencil.render(store.scene, size, "draw", show).then(
+      (result) => {
+        const bitmap = result?.bitmap;
+        if (!bitmap) return;
+        if (started !== version) return bitmap.close();
+        show(bitmap);
+        overlay.classList.remove("is-replaying");
         setPencilState("shown");
       },
       (error: unknown) => {
@@ -239,6 +274,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     fitView(view) {
       if (width > 0 && height > 0) store.update((s) => setView(s, equalAspectView(view, width, height)));
     },
+    replay,
     get look() {
       return look;
     },

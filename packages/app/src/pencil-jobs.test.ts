@@ -42,4 +42,13 @@ describe("pencil job queue", () => {
     await settle();
     expect(log).toEqual(["1 cancelled", "2 done", "3 cancelled", "4 done"]);
   });
+
+  it("treats draw jobs like view jobs", async () => {
+    const { log, run } = recorder();
+    const queue = createJobQueue(run);
+    queue.submit(request(1, "draw"));
+    queue.submit(request(2));
+    await settle();
+    expect(log).toEqual(["1 cancelled", "2 done"]);
+  });
 });

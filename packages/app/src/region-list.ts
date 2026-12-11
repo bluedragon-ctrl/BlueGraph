@@ -13,8 +13,8 @@
  * Errors show inline under the fields, with the faulty part marked. The
  * list itself comes from item-list.ts.
  */
-import { newRegion, setRegionShape, type Item, type ItemPatch, type RegionItem, type ShadingStyle } from "@bluegraph/core";
-import { fillErrorLine, firstError } from "./error-line.js";
+import { newRegion, setRegionShape, type Item, type ItemPatch, type RegionItem, type Scene, type ShadingStyle } from "@bluegraph/core";
+import { fillErrorLine, firstError, parameterKey } from "./error-line.js";
 import { blurOnEnter, el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
@@ -137,7 +137,7 @@ function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, 
   return { main, focus: text.f, shape, between, inequalityGroup, text, min, max, error, style, tone, checked: null };
 }
 
-function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement): void {
+function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement, scene: Scene): void {
   const doc = li.ownerDocument;
   body.shape.value = item.shape;
   body.shape.setAttribute("aria-label", `Kind of shading ${n}`);
@@ -169,10 +169,10 @@ function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement):
   if (Number(body.tone.value) !== item.tone) body.tone.value = String(item.tone);
   body.tone.setAttribute("aria-label", `Tone of shading ${n}`);
 
-  const key = JSON.stringify([item.shape, texts]);
+  const key = JSON.stringify([item.shape, texts, parameterKey(scene)]);
   if (body.checked !== key) {
     body.checked = key;
-    const problem = firstError(item);
+    const problem = firstError(item, scene);
     li.classList.toggle("has-error", problem !== null);
     for (const k of ["f", "g", "inequality"] as const) body.text[k].setAttribute("aria-invalid", String(problem?.field === k));
     fillErrorLine(body.error, problem?.source ?? "", problem?.error ?? null);

@@ -12,7 +12,7 @@
  * leaves the view. Open bounds and parts far above or below the view are cut
  * off at a small margin around the view, so the polygons stay small.
  */
-import { compileFunction, type ExpressionError } from "./expression.js";
+import { compileFunction, type ExpressionError, type Params } from "./expression.js";
 import { parseInequality } from "./inequality.js";
 import { sampleFunction } from "./sampling.js";
 import type { Domain, RegionItem } from "./scene.js";
@@ -154,13 +154,13 @@ export type RegionField = "f" | "g" | "inequality";
 export type RegionGeometry = { ok: true; region: RegionShape } | { ok: false; field: RegionField; error: ExpressionError };
 
 /** The polygons (and boundaries) of a region item for a view shown at `width` × `height` pixels. */
-export function regionGeometry(item: RegionItem, view: ViewRange, width: number, height: number): RegionGeometry {
+export function regionGeometry(item: RegionItem, view: ViewRange, width: number, height: number, params: Params = {}): RegionGeometry {
   const sample = (f: (x: number) => number) => sampleFunction(f, { view, width, height, domain: item.domain });
 
   if (item.shape === "between") {
-    const f = compileFunction(item.f);
+    const f = compileFunction(item.f, params);
     if (!f.ok) return { ok: false, field: "f", error: f.error };
-    const g = compileFunction(item.g.trim() === "" ? "0" : item.g);
+    const g = compileFunction(item.g.trim() === "" ? "0" : item.g, params);
     if (!g.ok) return { ok: false, field: "g", error: g.error };
     const breaks = [...sample(f.f).breaks, ...sample(g.f).breaks];
     const lower = (x: number) => Math.min(f.f(x), g.f(x));
@@ -168,7 +168,7 @@ export function regionGeometry(item: RegionItem, view: ViewRange, width: number,
     return { ok: true, region: { polygons: shadeBetween(lower, upper, { view, width, height, domain: item.domain, breaks }), boundaries: [] } };
   }
 
-  const parsed = parseInequality(item.inequality);
+  const parsed = parseInequality(item.inequality, params);
   if (!parsed.ok) return { ok: false, field: "inequality", error: parsed.error };
   const { lower, upper } = parsed.inequality;
   const breaks: number[] = [];

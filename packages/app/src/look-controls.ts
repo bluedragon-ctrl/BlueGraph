@@ -15,6 +15,8 @@ export interface LookControlsOptions {
   onLookChange(look: Look): void;
   /** Saves the picture; the button is disabled until the promise settles. */
   onExport(): Promise<void>;
+  /** Draws the pencil picture again, stroke by stroke. */
+  onReplay?(): void;
 }
 
 const LOOKS: { value: Look; label: string }[] = [
@@ -100,6 +102,14 @@ export function mountLookControls(container: HTMLElement, store: SceneStore, opt
   slider.append(neatness, ends);
   neatLabel.append(slider);
   pencilOnly.append(paperLabel, neatLabel);
+  if (options.onReplay) {
+    const replay = doc.createElement("button");
+    replay.type = "button";
+    replay.className = "look-replay";
+    replay.textContent = "Watch it being drawn";
+    replay.addEventListener("click", () => options.onReplay!());
+    pencilOnly.append(replay);
+  }
 
   const save = doc.createElement("button");
   save.type = "button";
