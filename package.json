@@ -20,6 +20,7 @@
     "build": "npm run build -w @bluegraph/core -w @bluegraph/pencil -w @bluegraph/sketch -w @bluegraph/mcp -w @bluegraph/app",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present",
+    "build:pages": "npm run build -w @bluegraph/app -- --base=/BlueGraph/",
     "build:mcp": "npm run build -w @bluegraph/core -w @bluegraph/pencil -w @bluegraph/sketch -w @bluegraph/mcp",
     "mcp-config": "npm run build:mcp && node packages/mcp/dist/mcp-config-cli.js"
   },

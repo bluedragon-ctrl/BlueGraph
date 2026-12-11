@@ -96,6 +96,7 @@ axes have the same scale.
 
 - [x] **0. Plan and context** – this file, `CLAUDE.md`, README.
 - [x] **1. Monorepo setup** – npm workspaces, `tsconfig.base.json`, vitest, empty Vite app in `packages/app`, GitHub Actions CI (typecheck, test, build).
+- [x] **1a. GitHub Pages** – `.github/workflows/pages.yml` publishes the app (without the MCP server) to https://bluedragon-ctrl.github.io/BlueGraph/ on every push to `main`; `npm run build:pages` builds it with the `/BlueGraph/` base path.
   *Done when:* `npm test` and `npm run build` pass locally and in CI.
 - [x] **2. Pencil engine** – copy Vanbot `packages/paint` to `packages/pencil` (`@bluegraph/pencil`) with its tests and reference images; add `ORIGIN.md` with the source commit.
   *Done when:* its tests, visual tests included, pass in CI.
@@ -118,6 +119,7 @@ axes have the same scale.
 - [x] **8. MCP server** – `packages/mcp`: headless render with `@napi-rs/canvas`, scene tools from the list above, `get_graph` returns PNG; `.mcp.json` for Claude Code; `npm run mcp-config` for Claude Desktop; smoke test.
   *Done when:* in Claude Code, "shade the area between x^2 and x+2" produces a correct picture.
 - [ ] **9. Live view** – the MCP server serves the app and pushes scene changes (SSE or WebSocket); edits made in the browser go back to the server so Claude sees them in `get_graph`.
+  The connection is optional: without a server (e.g. the GitHub Pages copy) the app keeps working on its own.
   *Done when:* the browser updates while Claude works, and Claude sees the user's edits.
 
 ### Teaching features
