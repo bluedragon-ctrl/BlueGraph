@@ -1,7 +1,9 @@
-import { CORE_PACKAGE } from "@bluegraph/core";
-
-/** Name of this package; a placeholder export until the MCP server lands (step 8). */
-export const MCP_PACKAGE = "@bluegraph/mcp";
-
-/** The workspace packages this one builds on. */
-export const MCP_DEPENDS_ON: readonly string[] = [CORE_PACKAGE];
+/**
+ * @bluegraph/mcp: the local stdio MCP server. It holds the scene, edits it
+ * with the tools Claude calls (in maths coordinates) and renders it headlessly
+ * with @napi-rs/canvas. No DOM globals.
+ */
+export { INSTRUCTIONS, SERVER_NAME, SERVER_VERSION, createServer } from "./server.js";
+export { GraphSession, describeItem, itemProblems, sceneProblems, type EditResult, type FunctionInput, type ItemPatch, type RegionInput, type SceneListener, type ViewPatch } from "./session.js";
+export { DEFAULT_SIDE, MAX_SIDE, MIN_SIDE, imageSize, renderScene, type Look, type RenderOptions, type RenderedImage } from "./render.js";
+export { claudeDesktopConfigPath, mergeServerConfig, serverEntry, type ServerEntry } from "./mcp-config.js";

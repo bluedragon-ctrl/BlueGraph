@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "bluegraph": {
+      "command": "node",
+      "args": ["packages/mcp/dist/cli.js"]
+    }
+  }
+}

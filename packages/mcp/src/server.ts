@@ -1,0 +1,248 @@
+/**
+ * The BlueGraph MCP server: tools that edit the scene in maths coordinates
+ * and a tool that renders it, so Claude can see the picture it made. Claude
+ * never draws strokes; it only edits the scene.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, extname, resolve } from "node:path";
+import { EXPRESSION_FUNCTIONS } from "@bluegraph/core";
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { renderScene, type Look } from "./render.js";
+import { GraphSession, describeItem, sceneProblems, type EditResult } from "./session.js";
+
+export const SERVER_NAME = "bluegraph";
+export const SERVER_VERSION = "0.1.0";
+
+export const INSTRUCTIONS = `BlueGraph draws 2D function graphs that look like coloured pencil on paper, for school students.
+You edit a scene in maths coordinates; the server draws it. Call get_graph to look at the picture after your edits.
+
+Expression notation (English): decimal point (2.5), ^ for powers, implicit multiplication (2x, 3sin(x)), radians,
+ln = natural log, log = base 10, log(x, b) = base b, constants pi and e.
+Functions: ${EXPRESSION_FUNCTIONS.join(", ")}.
+Functions are written as the right-hand side of y = ..., e.g. "x^2 - 3". A leading "y =" is accepted.
+
+Regions: "between" shades the area between f and g (whichever is on top; g defaults to 0, so it is the area under f);
+use domain {min, max} for the x-range ("from x = 0 to x = 2"). An inequality region shades y > 2x + 1,
+y <= sin(x) or x^2 < y <= x + 2 and draws its boundary dashed where strict. To shade the area enclosed by two
+curves, use their intersections as the domain.
+
+Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
+
+const DomainInput = z
+  .object({
+    min: z.number().optional().describe("Left end of the x-range (open if left out)."),
+    max: z.number().optional().describe("Right end of the x-range (open if left out)."),
+  })
+  .describe("Limit to min ≤ x ≤ max.");
+
+const ViewFields = {
+  xMin: z.number().optional().describe("Left edge of the visible plane."),
+  xMax: z.number().optional().describe("Right edge."),
+  yMin: z.number().optional().describe("Bottom edge."),
+  yMax: z.number().optional().describe("Top edge."),
+  grid: z.boolean().optional().describe("Faint grid lines at the labelled ticks."),
+  axes: z.boolean().optional().describe("Draw the x- and y-axis."),
+  paper: z.enum(["plain", "squared"]).optional().describe("Plain paper or squared school notebook paper."),
+  neatness: z.number().min(0).max(1).optional().describe("0 = loose sketch, 1 = ruler-precise (default 0.7)."),
+};
+
+const ShadingFields = {
+  color: z.string().optional().describe("Pencil colour as #rrggbb."),
+  style: z.enum(["hatch", "crosshatch", "smudge"]).optional().describe("Parallel lines, two crossing layers of lines, or a soft smudged tone (default hatch)."),
+  tone: z.number().min(0).max(1).optional().describe("How dark: 0 = light, 1 = dark (default 0.5)."),
+  angle: z.number().optional().describe("Direction of the hatch lines in degrees counter-clockwise from the x-axis (default 45)."),
+};
+
+const RenderFields = {
+  look: z.enum(["pencil", "clean"]).optional().describe("pencil (default): how the student sees it at rest; clean: the fast vector drawing."),
+  width: z.number().int().positive().optional().describe("Width in pixels; by default it follows the view so both axes have the same scale."),
+  height: z.number().int().positive().optional().describe("Height in pixels."),
+};
+
+function text(message: string): CallToolResult {
+  return { content: [{ type: "text", text: message }] };
+}
+
+function failure(errors: string[]): CallToolResult {
+  return { content: [{ type: "text", text: `Nothing changed.\n${errors.map((e) => `- ${e}`).join("\n")}` }], isError: true };
+}
+
+/** The tool result of an edit, with any expressions in the scene that cannot be read. */
+function edited(session: GraphSession, result: EditResult): CallToolResult {
+  if (!result.ok) return failure(result.errors);
+  const problems = sceneProblems(session.scene);
+  const note = problems.length > 0 ? `\nThese items cannot be drawn:\n${problems.map((p) => `- ${p}`).join("\n")}` : "";
+  return text(result.message + note);
+}
+
+/** Creates the server with its tools; `session` holds the scene (a new empty one by default). */
+export function createServer(session: GraphSession = new GraphSession()): McpServer {
+  const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
+
+  server.registerTool(
+    "new_graph",
+    {
+      title: "New graph",
+      description: "Clears the graph and starts an empty 2D one. Unset settings take their defaults: x from -10 to 10, y from -7 to 7, grid and axes on, squared paper, neatness 0.7.",
+      inputSchema: ViewFields,
+      annotations: { destructiveHint: true, idempotentHint: true },
+    },
+    async (args) => edited(session, session.newGraph(args)),
+  );
+
+  server.registerTool(
+    "set_view",
+    {
+      title: "Set view",
+      description: "Changes the visible part of the plane (any of xMin, xMax, yMin, yMax), the grid, axes, paper or neatness. Unset settings stay as they are.",
+      inputSchema: ViewFields,
+      annotations: { idempotentHint: true },
+    },
+    async (args) => edited(session, session.setView(args)),
+  );
+
+  server.registerTool(
+    "add_function",
+    {
+      title: "Add function",
+      description: "Draws the graph of y = f(x) in coloured pencil. Returns the new item's id.",
+      inputSchema: {
+        expr: z.string().describe('The right-hand side of y = ..., e.g. "x^2 - 3", "2sin(x)", "1/x", "ln(x)".'),
+        id: z.string().min(1).optional().describe("A name for the item (default f1, f2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
+        domain: DomainInput.optional(),
+      },
+    },
+    async ({ domain, ...args }) => edited(session, session.addFunction({ ...args, ...(domain ? { domain } : {}) })),
+  );
+
+  server.registerTool(
+    "add_region",
+    {
+      title: "Add shaded region",
+      description:
+        "Shades a region with coloured pencil: the area between the graphs f and g (give f, and g unless it is the x-axis), " +
+        "or the points satisfying an inequality in y (give inequality). Limit it to an x-range with domain. " +
+        'Examples: area under x^2 from 0 to 2: f="x^2", domain {min: 0, max: 2}. Between x^2 and x+2: f="x+2", g="x^2", domain {min: -1, max: 2}. Inequality: "y > 2x + 1".',
+      inputSchema: {
+        f: z.string().optional().describe("One boundary graph, as the right-hand side of y = ..."),
+        g: z.string().optional().describe('The other boundary graph (default "0", the x-axis).'),
+        inequality: z.string().optional().describe('Instead of f and g: an inequality in y, e.g. "y > 2x + 1" or "x^2 < y <= x + 2".'),
+        id: z.string().min(1).optional().describe("A name for the item (default r1, r2, ...)."),
+        ...ShadingFields,
+        domain: DomainInput.optional(),
+      },
+    },
+    async ({ domain, ...args }) => edited(session, session.addRegion({ ...args, ...(domain ? { domain } : {}) })),
+  );
+
+  server.registerTool(
+    "update_item",
+    {
+      title: "Update item",
+      description:
+        "Changes some fields of a function or region; the others stay. Functions have expr, color, visible, domain; " +
+        "regions have f, g, inequality, color, visible, style, tone, angle, domain. domain: null removes the x-range. " +
+        "Giving a between-region an inequality (or an inequality region f) changes its kind.",
+      inputSchema: {
+        id: z.string().describe("The item to change."),
+        expr: z.string().optional(),
+        f: z.string().optional(),
+        g: z.string().optional(),
+        inequality: z.string().optional(),
+        visible: z.boolean().optional().describe("Show or hide the item."),
+        ...ShadingFields,
+        domain: DomainInput.nullable().optional(),
+      },
+    },
+    async ({ id, ...patch }) => edited(session, session.updateItem(id, patch)),
+  );
+
+  server.registerTool(
+    "remove_item",
+    {
+      title: "Remove item",
+      description: "Removes a function or region by id.",
+      inputSchema: { id: z.string() },
+      annotations: { destructiveHint: true },
+    },
+    async ({ id }) => edited(session, session.removeItem(id)),
+  );
+
+  server.registerTool(
+    "set_scene",
+    {
+      title: "Set whole scene",
+      description:
+        "Replaces the whole scene with a scene document (the JSON get_graph returns; defaults may be left out). " +
+        'Example: {"view": {"xMin": -5, "xMax": 5, "yMin": -2, "yMax": 6}, "items": [{"id": "f1", "kind": "function", "expr": "x^2"}, ' +
+        '{"id": "r1", "kind": "region", "shape": "between", "f": "x^2", "g": "0", "domain": {"min": 0, "max": 2}}]}. ' +
+        'Regions: shape "between" with f and g, or shape "inequality" with inequality; optional color, style, tone, angle, domain, visible.',
+      inputSchema: { scene: z.record(z.string(), z.unknown()).describe("The scene document.") },
+      annotations: { destructiveHint: true, idempotentHint: true },
+    },
+    async ({ scene }) => edited(session, session.setScene(scene)),
+  );
+
+  server.registerTool(
+    "get_graph",
+    {
+      title: "Get graph",
+      description: "Returns the scene as JSON and the rendered picture as PNG, so you can check what the student sees.",
+      inputSchema: RenderFields,
+      annotations: { readOnlyHint: true },
+    },
+    async ({ look, width, height }) => {
+      const scene = session.scene;
+      const image = renderScene(scene, { look: look as Look | undefined, width, height });
+      const problems = sceneProblems(scene);
+      const lines = [
+        `Picture: ${image.width} × ${image.height} px, ${look ?? "pencil"} look.`,
+        scene.items.length > 0 ? `Items:\n${scene.items.map((i) => `- ${describeItem(i)}`).join("\n")}` : "The graph has no items yet.",
+        ...(problems.length > 0 ? [`These items cannot be drawn:\n${problems.map((p) => `- ${p}`).join("\n")}`] : []),
+        `Scene:\n${JSON.stringify(scene)}`,
+      ];
+      return {
+        content: [
+          { type: "image", data: image.png.toString("base64"), mimeType: "image/png" },
+          { type: "text", text: lines.join("\n\n") },
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    "export",
+    {
+      title: "Export",
+      description: "Saves the picture as PNG or the scene as JSON to a file on this computer. The format follows the file extension (.png or .json) unless given.",
+      inputSchema: {
+        path: z.string().describe("File to write; relative paths are relative to the server's working directory."),
+        format: z.enum(["png", "json"]).optional(),
+        ...RenderFields,
+        scale: z.number().min(0.25).max(4).optional().describe("Pixels per point of the PNG (default 2, sharp when printed or zoomed)."),
+      },
+    },
+    async ({ path, format, look, width, height, scale }) => {
+      const file = resolve(path);
+      const kind = format ?? (extname(file).toLowerCase() === ".json" ? "json" : extname(file).toLowerCase() === ".png" ? "png" : null);
+      if (!kind) return failure([`Cannot tell the format from "${path}": use a .png or .json file, or give format.`]);
+      try {
+        mkdirSync(dirname(file), { recursive: true });
+        if (kind === "json") {
+          writeFileSync(file, `${JSON.stringify(session.scene, null, 2)}\n`);
+          return text(`Saved the scene to ${file}.`);
+        }
+        const image = renderScene(session.scene, { look: look as Look | undefined, width, height, scale: scale ?? 2 });
+        writeFileSync(file, image.png);
+        return text(`Saved a ${image.width} × ${image.height} px picture to ${file}.`);
+      } catch (error) {
+        return failure([`Could not write ${file}: ${error instanceof Error ? error.message : String(error)}`]);
+      }
+    },
+  );
+
+  return server;
+}

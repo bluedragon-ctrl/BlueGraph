@@ -2,36 +2,12 @@
  * Pure edits of the scene document. Every UI action goes through one of these
  * and gets a new scene back; the old one is left untouched.
  */
-import { parseInequality, type Domain, type FunctionItem, type Item, type Paper, type RegionItem, type Scene, type ShadingStyle, type View } from "@bluegraph/core";
+import { nextColor, nextItemId, parseInequality, type Domain, type FunctionItem, type Item, type Paper, type RegionItem, type Scene, type ShadingStyle, type View } from "@bluegraph/core";
 
-/** Coloured pencils for new functions, used in this order. */
-export const PENCIL_COLORS: readonly string[] = [
-  "#1f5fbf", // blue
-  "#c0392b", // red
-  "#2e8b57", // green
-  "#d35400", // orange
-  "#7d3c98", // violet
-  "#8b5a2b", // brown
-  "#c2185b", // magenta
-  "#117a8b", // teal
-];
+export { PENCIL_COLORS, nextColor, nextItemId } from "@bluegraph/core";
 
 /** The view a new scene starts with and "Reset view" goes back to. */
 export const DEFAULT_VIEW: View = { xMin: -10, xMax: 10, yMin: -7, yMax: 7 };
-
-/** The first id of the form `f1`, `f2`, … (or with another prefix) that no item uses yet. */
-export function nextItemId(scene: Scene, prefix = "f"): string {
-  const used = new Set(scene.items.map((i) => i.id));
-  let n = 1;
-  while (used.has(`${prefix}${n}`)) n++;
-  return `${prefix}${n}`;
-}
-
-/** The first pencil colour no function uses yet (or the next one in the cycle). */
-export function nextColor(scene: Scene): string {
-  const used = new Set(scene.items.map((i) => i.color.toLowerCase()));
-  return PENCIL_COLORS.find((c) => !used.has(c)) ?? PENCIL_COLORS[scene.items.length % PENCIL_COLORS.length]!;
-}
 
 /** Adds a function at the end of the list. Returns the new scene and the new item's id. */
 export function addFunction(scene: Scene, expr = ""): { scene: Scene; id: string } {

@@ -1,0 +1,140 @@
+import { PENCIL_COLORS } from "@bluegraph/core";
+import { describe, expect, it, vi } from "vitest";
+import { GraphSession, sceneProblems } from "./session.js";
+
+function errorsOf(result: ReturnType<GraphSession["addFunction"]>): string[] {
+  if (result.ok) throw new Error("expected the edit to fail");
+  return result.errors;
+}
+
+describe("GraphSession", () => {
+  it("starts with an empty default scene", () => {
+    const s = new GraphSession();
+    expect(s.scene.items).toEqual([]);
+    expect(s.scene.view).toEqual({ xMin: -10, xMax: 10, yMin: -7, yMax: 7 });
+  });
+
+  it("new_graph clears items, applies settings and keeps the seed", () => {
+    const s = new GraphSession();
+    s.setScene({ seed: 7, items: [{ id: "a", kind: "function", expr: "x" }] });
+    expect(s.newGraph({ xMin: -2, xMax: 4, paper: "plain" })).toMatchObject({ ok: true });
+    expect(s.scene).toMatchObject({ seed: 7, items: [], paper: "plain", view: { xMin: -2, xMax: 4, yMin: -7, yMax: 7 } });
+  });
+
+  it("set_view changes only what is given and rejects an empty range", () => {
+    const s = new GraphSession();
+    s.setView({ yMin: 0, neatness: 0.2 });
+    expect(s.scene.view).toEqual({ xMin: -10, xMax: 10, yMin: 0, yMax: 7 });
+    expect(s.scene.neatness).toBe(0.2);
+    const r = s.setView({ xMin: 5, xMax: 1 });
+    expect(r.ok).toBe(false);
+    expect(s.scene.view.xMin).toBe(-10);
+  });
+
+  it("adds functions with new ids and the next pencil colours", () => {
+    const s = new GraphSession();
+    expect(s.addFunction({ expr: "x^2" })).toMatchObject({ ok: true, id: "f1" });
+    expect(s.addFunction({ expr: "x + 2", domain: { min: -1 } })).toMatchObject({ ok: true, id: "f2" });
+    expect(s.scene.items).toEqual([
+      { id: "f1", kind: "function", expr: "x^2", color: PENCIL_COLORS[0], visible: true },
+      { id: "f2", kind: "function", expr: "x + 2", color: PENCIL_COLORS[1], visible: true, domain: { min: -1 } },
+    ]);
+  });
+
+  it("rejects unreadable expressions, bad colours and taken ids, and keeps the scene", () => {
+    const s = new GraphSession();
+    expect(errorsOf(s.addFunction({ expr: "sn(x)" }))[0]).toMatch(/^f1: expression "sn\(x\)": /);
+    expect(errorsOf(s.addFunction({ expr: "x", color: "blue" }))[0]).toMatch(/Colour must look like/);
+    s.addFunction({ expr: "x", id: "line" });
+    expect(errorsOf(s.addFunction({ expr: "x", id: "line" }))).toEqual(['An item with id "line" already exists.']);
+    expect(s.scene.items).toHaveLength(1);
+  });
+
+  it("adds the region between two curves in the colour of the function it comes from", () => {
+    const s = new GraphSession();
+    s.addFunction({ expr: "x^2" });
+    s.addFunction({ expr: "x+2" });
+    const r = s.addRegion({ f: "x + 2", g: "x^2", domain: { min: -1, max: 2 } });
+    expect(r).toMatchObject({ ok: true, id: "r1" });
+    expect(s.scene.items[2]).toEqual({
+      id: "r1",
+      kind: "region",
+      shape: "between",
+      f: "x + 2",
+      g: "x^2",
+      color: PENCIL_COLORS[0],
+      visible: true,
+      style: "hatch",
+      tone: 0.5,
+      angle: 45,
+      domain: { min: -1, max: 2 },
+    });
+  });
+
+  it("adds inequality regions and refuses mixed or missing boundaries", () => {
+    const s = new GraphSession();
+    expect(s.addRegion({ inequality: "y > 2x + 1", style: "crosshatch" })).toMatchObject({ ok: true });
+    expect(s.scene.items[0]).toMatchObject({ shape: "inequality", inequality: "y > 2x + 1", style: "crosshatch" });
+    expect(s.addRegion({ inequality: "y > x", f: "x" }).ok).toBe(false);
+    expect(s.addRegion({}).ok).toBe(false);
+    expect(errorsOf(s.addRegion({ inequality: "y >" }))[0]).toMatch(/^r2: inequality "y >": /);
+    expect(s.scene.items).toHaveLength(1);
+  });
+
+  it("updates fields, removes the x-range and switches the region shape", () => {
+    const s = new GraphSession();
+    s.addFunction({ expr: "x^2", domain: { min: 0 } });
+    expect(s.updateItem("f1", { expr: "x^3", domain: null })).toMatchObject({ ok: true });
+    expect(s.scene.items[0]).toEqual({ id: "f1", kind: "function", expr: "x^3", color: PENCIL_COLORS[0], visible: true });
+
+    s.addRegion({ f: "x^3" });
+    s.updateItem("r1", { inequality: "y < x^3", tone: 0.9 });
+    expect(s.scene.items[1]).toMatchObject({ shape: "inequality", inequality: "y < x^3", tone: 0.9 });
+    expect(s.scene.items[1]).not.toHaveProperty("f");
+    s.updateItem("r1", { f: "sin(x)" });
+    expect(s.scene.items[1]).toMatchObject({ shape: "between", f: "sin(x)", g: "0" });
+    expect(s.scene.items[1]).not.toHaveProperty("inequality");
+  });
+
+  it("explains updates it cannot make", () => {
+    const s = new GraphSession();
+    s.addFunction({ expr: "x" });
+    expect(errorsOf(s.updateItem("f9", { expr: "x" }))[0]).toBe('No item with id "f9". Items: f1.');
+    expect(errorsOf(s.updateItem("f1", { tone: 1 }))[0]).toMatch(/A function has no field "tone"/);
+    expect(errorsOf(s.updateItem("f1", { expr: "x +" }))[0]).toMatch(/^f1: expression/);
+    expect(s.updateItem("f1", { tone: 2 } as never).ok).toBe(false);
+    expect(s.scene.items[0]).toMatchObject({ expr: "x" });
+  });
+
+  it("removes items and replaces the whole scene", () => {
+    const s = new GraphSession();
+    s.addFunction({ expr: "x" });
+    expect(s.removeItem("f1")).toMatchObject({ ok: true });
+    expect(s.removeItem("f1").ok).toBe(false);
+    expect(s.setScene({ paper: "plain", items: [{ id: "a", kind: "function", expr: "x" }] })).toMatchObject({ ok: true });
+    expect(s.scene).toMatchObject({ paper: "plain", items: [{ id: "a", color: "#1f5fbf" }] });
+    const bad = s.setScene({ items: [{ id: "a", kind: "circle" }] });
+    expect(bad.ok).toBe(false);
+    expect(s.scene.paper).toBe("plain");
+  });
+
+  it("reports expressions in the scene that cannot be read, hidden items aside", () => {
+    const s = new GraphSession();
+    s.setScene({ items: [{ id: "a", kind: "function", expr: "x^^2" }, { id: "b", kind: "function", expr: "(", visible: false }] });
+    const problems = sceneProblems(s.scene);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/^a: expression "x\^\^2": /);
+  });
+
+  it("tells listeners about every change", () => {
+    const s = new GraphSession();
+    const listener = vi.fn();
+    const stop = s.subscribe(listener);
+    s.addFunction({ expr: "x" });
+    s.addFunction({ expr: "(" });
+    expect(listener).toHaveBeenCalledTimes(1);
+    stop();
+    s.removeItem("f1");
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
