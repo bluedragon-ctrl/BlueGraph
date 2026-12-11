@@ -391,3 +391,23 @@ export function evaluateConstant(source: string, params: Params = {}): { ok: tru
   if (!result.ok) return result;
   return { ok: true, value: result.expression.evaluate(names.map((n) => params[n]!)) };
 }
+
+/** Compiles an expression in the variables `vars` (plus the parameters) and returns a function of their values. */
+export function compileWith(
+  source: string,
+  vars: readonly string[],
+  params: Params = {},
+): { ok: true; f: (...values: number[]) => number } | { ok: false; error: ExpressionError } {
+  const names = Object.keys(params).filter((n) => !vars.includes(n));
+  const result = compileExpression(source, { variables: [...vars, ...names] });
+  if (!result.ok) return result;
+  const values = [...vars.map(() => 0), ...names.map((n) => params[n]!)];
+  const { evaluate } = result.expression;
+  return {
+    ok: true,
+    f: (...args) => {
+      for (let i = 0; i < vars.length; i++) values[i] = args[i]!;
+      return evaluate(values);
+    },
+  };
+}

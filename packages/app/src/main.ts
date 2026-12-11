@@ -1,5 +1,6 @@
 import { mountAnalysisPanel } from "./analysis-panel.js";
 import { mountLabelList, mountPointList, mountTangentList } from "./annotation-lists.js";
+import { mountImplicitList, mountParametricList, mountPolarList } from "./curve-lists.js";
 import { mountFunctionList } from "./function-list.js";
 import { mountParameterList } from "./parameter-list.js";
 import { mountGraph } from "./graph.js";
@@ -23,6 +24,9 @@ const pencil = startPencilWorker();
 const graph = mountGraph(graphArea, store, { pencil, look: pencil ? "pencil" : "clean" });
 mountParameterList(panel, store);
 mountFunctionList(panel, store);
+mountImplicitList(panel, store);
+mountParametricList(panel, store);
+mountPolarList(panel, store);
 mountRegionList(panel, store);
 mountPointList(panel, store);
 mountTangentList(panel, store);

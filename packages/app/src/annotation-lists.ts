@@ -9,7 +9,7 @@ import { blurOnEnter, el, errorLine, expressionInput, mountItemList, prefixedFie
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
 
-function textInput(doc: Document, placeholder: string, onInput: (value: string) => void): HTMLInputElement {
+export function textInput(doc: Document, placeholder: string, onInput: (value: string) => void): HTMLInputElement {
   const input = el(doc, "input", "fn-expr an-text");
   input.type = "text";
   input.placeholder = placeholder;
@@ -19,13 +19,13 @@ function textInput(doc: Document, placeholder: string, onInput: (value: string) 
   return input;
 }
 
-function setValue(input: HTMLInputElement, value: string): void {
+export function setValue(input: HTMLInputElement, value: string): void {
   if (input.value !== value && input.ownerDocument.activeElement !== input) input.value = value;
   else if (input.value !== value && input.value.trim() !== value.trim()) input.value = value;
 }
 
 /** Shows or clears the error line of a row; `key` skips the work when nothing relevant changed. */
-function checkRow(body: { error: HTMLElement; checked: string | null; fields: Record<string, HTMLInputElement> }, li: HTMLLIElement, item: Item, scene: Scene): void {
+export function checkRow(body: { error: HTMLElement; checked: string | null; fields: Record<string, HTMLInputElement> }, li: HTMLLIElement, item: Item, scene: Scene): void {
   const key = JSON.stringify([item, parameterKey(scene)]);
   if (body.checked === key) return;
   body.checked = key;

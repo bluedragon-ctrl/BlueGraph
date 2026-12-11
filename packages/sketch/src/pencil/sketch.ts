@@ -14,10 +14,10 @@
  * the brush engine of `@bluegraph/pencil`. All randomness is seeded from the
  * scene's seed and the item's id: the same scene gives the same strokes.
  */
-import { clipVertically, createViewTransform, functionGeometry, sceneParams, type RegionItem, type Scene, type Vec2, type ViewTransform } from "@bluegraph/core";
+import { clipVertically, createViewTransform, itemCurve, sceneParams, type RegionItem, type Scene, type Vec2, type ViewTransform } from "@bluegraph/core";
 import type { SanitizedStroke } from "@bluegraph/pencil";
 import { POINT_RADIUS, clipSegment, screenAnnotations } from "../annotations.js";
-import { axisLayout, type ItemError } from "../clean/render.js";
+import { axisLayout, isCurve, type ItemError } from "../clean/render.js";
 import { DASH, DASH_GAP, dashPolyline, hatchLayers, hatchSegments, screenRegion, type HatchLayer } from "../shading.js";
 import { textStrokes } from "../clean/glyphs.js";
 import { handCurve, handLine, rulerLine, simplify, wobble } from "./hand.js";
@@ -215,15 +215,15 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
 
   // Functions: coloured pencils, free-hand.
   for (const item of scene.items) {
-    if (item.kind !== "function" || !item.visible) continue;
-    const geometry = functionGeometry(item, scene.view, width, height, params);
+    if (!isCurve(item) || !item.visible) continue;
+    const geometry = itemCurve(item, scene.view, width, height, params);
     if (!geometry.ok) {
-      errors.push({ id: item.id, error: geometry.error });
+      errors.push({ id: item.id, error: geometry.error, ...(geometry.field ? { field: geometry.field } : {}) });
       continue;
     }
     const rng = rngFor(`item:${item.id}`);
     const pen = { color: item.color, width: theme.curveWidth, opacity: theme.curveOpacity };
-    const screen = geometry.curve.segments.map((segment) => segment.map(([x, y]) => t.toScreen(x, y)));
+    const screen = geometry.segments.map((segment) => segment.map(([x, y]) => t.toScreen(x, y)));
     // Only what can be seen (plus a little, so strokes run out of the picture).
     for (const segment of clipVertically(screen, -12, height + 12)) {
       for (const piece of handCurve(segment, { looseness, rng })) add(piece, pen, rng);

@@ -16,9 +16,12 @@ import {
   formatValue,
   itemErrors,
   newFunction,
+  newImplicit,
   newLabel,
   newParameter,
+  newParametric,
   newPoint,
+  newPolar,
   newRegion,
   newTangent,
   parseScene,
@@ -30,19 +33,22 @@ import {
   type AnalysisPoint,
   type ExpressionError,
   type FunctionInput,
+  type ImplicitInput,
   type Item,
   type ItemPatch,
   type LabelInput,
   type Paper,
   type ParameterInput,
+  type ParametricInput,
   type Params,
   type PointInput,
+  type PolarInput,
   type RegionInput,
   type Scene,
   type TangentInput,
 } from "@bluegraph/core";
 
-export type { FunctionInput, ItemPatch, LabelInput, ParameterInput, PointInput, RegionInput, TangentInput } from "@bluegraph/core";
+export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, TangentInput } from "@bluegraph/core";
 
 /** The result of an edit: a one-line summary, or the problems that stopped it. */
 export type EditResult = { ok: true; message: string; id?: string } | { ok: false; errors: string[] };
@@ -58,7 +64,7 @@ export interface ViewPatch {
   neatness?: number;
 }
 
-const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x: "x", y: "y", at: "at" } as const;
+const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax" } as const;
 
 /** Problems with an item's expressions, one line each (empty when it compiles). `params` are the scene's parameters. */
 export function itemProblems(item: Item, params: Params = {}): string[] {
@@ -85,6 +91,9 @@ function describeError(source: string, error: ExpressionError): string {
 export function describeItem(item: Item): string {
   if (item.kind === "parameter") return `${item.id}: parameter ${item.name} = ${item.value} (from ${item.min} to ${item.max}, step ${item.step})`;
   const hidden = item.visible ? "" : ", hidden";
+  if (item.kind === "implicit") return `${item.id}: curve ${item.equation} (${item.color}${hidden})`;
+  if (item.kind === "parametric") return `${item.id}: parametric curve x = ${item.x}, y = ${item.y} for ${item.tMin} ≤ t ≤ ${item.tMax} (${item.color}${hidden})`;
+  if (item.kind === "polar") return `${item.id}: polar curve r = ${item.r} for ${item.tMin} ≤ theta ≤ ${item.tMax} (${item.color}${hidden})`;
   if (item.kind === "point") return `${item.id}: point (${item.x}, ${item.y})${item.label ? ` labelled "${item.label}"` : ""} (${item.color}${hidden})`;
   if (item.kind === "label") return `${item.id}: label "${item.text}" at (${item.x}, ${item.y}) (${item.color}${hidden})`;
   if (item.kind === "tangent") return `${item.id}: tangent of y = ${item.f} at x = ${item.at} (${item.color}${hidden})`;
@@ -166,6 +175,21 @@ export class GraphSession {
     if (input.inequality !== undefined && hasGraphs) return { ok: false, errors: ["Give either an inequality or f (and g), not both."] };
     if (input.inequality === undefined && input.f === undefined) return { ok: false, errors: ["Give f (the area between f and g, g defaults to 0) or an inequality such as y > 2x + 1."] };
     return this.#add(newRegion(this.#scene, input));
+  }
+
+  addImplicit(input: ImplicitInput): EditResult {
+    if (input.equation === undefined || input.equation.trim() === "") return { ok: false, errors: ["Give the equation, for example x^2 + y^2 = 25."] };
+    return this.#add(newImplicit(this.#scene, input));
+  }
+
+  addParametric(input: ParametricInput): EditResult {
+    if (input.x === undefined || input.y === undefined) return { ok: false, errors: ["Give x and y as expressions in t, for example x = 3cos(t), y = 3sin(t)."] };
+    return this.#add(newParametric(this.#scene, input));
+  }
+
+  addPolar(input: PolarInput): EditResult {
+    if (input.r === undefined) return { ok: false, errors: ["Give r as an expression in theta, for example 1 + cos(theta)."] };
+    return this.#add(newPolar(this.#scene, input));
   }
 
   addParameter(input: ParameterInput): EditResult {

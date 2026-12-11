@@ -41,7 +41,7 @@ function textOf(result: { content: Content[] }): string {
 describe("BlueGraph MCP server", () => {
   it("lists its tools and explains the notation", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_label", "add_parameter", "add_point", "add_region", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
     expect(client.getInstructions()).toMatch(/ln = natural log/);
   });
 

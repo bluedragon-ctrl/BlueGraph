@@ -71,6 +71,21 @@ const CASES: Case[] = [
       ],
     },
   },
+  // Other curve kinds: implicit circle, polar cardioid, parametric Lissajous figure.
+  {
+    name: "pencil-curves",
+    width: 360,
+    height: 240,
+    scene: {
+      view: { xMin: -6, xMax: 6, yMin: -4, yMax: 4 },
+      neatness: 0.7,
+      items: [
+        { id: "c1", kind: "implicit", equation: "x^2 + y^2 = 9", color: "#1f5fbf" },
+        { id: "c2", kind: "polar", r: "2 + 2cos(theta)", color: "#c0392b" },
+        { id: "c3", kind: "parametric", x: "5sin(2t)", y: "3sin(3t)", color: "#2e8b57" },
+      ],
+    },
+  },
   // Shading: hatching under a curve from x = 1 to 4.
   {
     name: "pencil-hatch",

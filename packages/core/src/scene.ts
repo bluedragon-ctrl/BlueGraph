@@ -104,6 +104,52 @@ export const InequalityRegionSchema = z
 /** A shaded region of the plane. */
 export const RegionItemSchema = z.discriminatedUnion("shape", [BetweenRegionSchema, InequalityRegionSchema]);
 
+/**
+ * A curve given by an equation in x and y, such as `x^2 + y^2 = 25` or
+ * `y^2 = x^3 - x` (a side may be left out: `x^2 + y^2 - 25` means "= 0").
+ */
+export const ImplicitItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("implicit"),
+    equation: z.string(),
+    color: ColorSchema.default("#1f5fbf"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
+/** Defaults of the t-range of parametric and polar curves (texts, so `2*pi` stays readable). */
+export const CURVE_RANGE_DEFAULTS = { tMin: "0", tMax: "2*pi" } as const;
+
+/** A parametric curve (x(t), y(t)) for tMin ≤ t ≤ tMax. The ends are expressions (`pi`, `2*pi`, `a`). */
+export const ParametricItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("parametric"),
+    /** x as an expression in t, e.g. `3cos(t)`. */
+    x: z.string(),
+    y: z.string(),
+    tMin: z.string().default(CURVE_RANGE_DEFAULTS.tMin),
+    tMax: z.string().default(CURVE_RANGE_DEFAULTS.tMax),
+    color: ColorSchema.default("#1f5fbf"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
+/** A polar curve r = f(theta) for thetaMin ≤ theta ≤ thetaMax (radians); r may be negative. */
+export const PolarItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("polar"),
+    /** r as an expression in theta, e.g. `1 + cos(theta)`. */
+    r: z.string(),
+    tMin: z.string().default(CURVE_RANGE_DEFAULTS.tMin),
+    tMax: z.string().default(CURVE_RANGE_DEFAULTS.tMax),
+    color: ColorSchema.default("#1f5fbf"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
 /** Defaults of a new parameter (a slider). */
 export const PARAMETER_DEFAULTS = { value: 1, min: -5, max: 5, step: 0.1 } as const;
 
@@ -176,6 +222,9 @@ export const ItemSchema = z.discriminatedUnion("kind", [
   PointItemSchema,
   LabelItemSchema,
   TangentItemSchema,
+  ImplicitItemSchema,
+  ParametricItemSchema,
+  PolarItemSchema,
 ]);
 
 export const SceneSchema = z
@@ -219,6 +268,11 @@ export type ParameterItem = z.infer<typeof ParameterItemSchema>;
 export type PointItem = z.infer<typeof PointItemSchema>;
 export type LabelItem = z.infer<typeof LabelItemSchema>;
 export type TangentItem = z.infer<typeof TangentItemSchema>;
+export type ImplicitItem = z.infer<typeof ImplicitItemSchema>;
+export type ParametricItem = z.infer<typeof ParametricItemSchema>;
+export type PolarItem = z.infer<typeof PolarItemSchema>;
+/** Curves other than y = f(x), drawn as polylines. */
+export type CurveItem = ImplicitItem | ParametricItem | PolarItem;
 export type Item = z.infer<typeof ItemSchema>;
 /** Items that are drawn in a pencil colour (all but parameters). */
 export type DrawnItem = Exclude<Item, ParameterItem>;

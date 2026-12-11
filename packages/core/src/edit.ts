@@ -8,18 +8,23 @@
  * edit.
  */
 import { compileFunction, evaluateConstant, type ExpressionError, type Params } from "./expression.js";
+import { curveFieldErrors, type CurveField } from "./curves.js";
 import { parseInequality } from "./inequality.js";
 import { nextColor, nextItemId, nextParameterName } from "./naming.js";
 import type { RegionField } from "./region.js";
 import {
+  CURVE_RANGE_DEFAULTS,
   PARAMETER_DEFAULTS,
   REGION_DEFAULTS,
   type Domain,
   type FunctionItem,
+  type ImplicitItem,
   type Item,
   type LabelItem,
   type ParameterItem,
+  type ParametricItem,
   type PointItem,
+  type PolarItem,
   type RegionItem,
   type Scene,
   type ShadingStyle,
@@ -51,6 +56,13 @@ export interface ItemPatch {
   label?: string | null;
   /** Label: its text. */
   text?: string;
+  /** Implicit curve: the equation. */
+  equation?: string;
+  /** Polar curve: r as an expression in theta. */
+  r?: string;
+  /** Parametric and polar curves: the range of t (theta), as expressions. */
+  tMin?: string | number;
+  tMax?: string | number;
   /** Tangent: the x of the point of tangency, as an expression. */
   at?: string;
 }
@@ -61,6 +73,9 @@ const PARAMETER_FIELDS = ["name", "value", "min", "max", "step"] as const;
 const POINT_FIELDS = ["x", "y", "label", "color", "visible"] as const;
 const LABEL_FIELDS = ["x", "y", "text", "color", "visible"] as const;
 const TANGENT_FIELDS = ["f", "at", "color", "visible"] as const;
+const IMPLICIT_FIELDS = ["equation", "color", "visible"] as const;
+const PARAMETRIC_FIELDS = ["x", "y", "tMin", "tMax", "color", "visible"] as const;
+const POLAR_FIELDS = ["r", "tMin", "tMax", "color", "visible"] as const;
 
 /** The patch fields an item takes. A region takes f, g and inequality whatever its shape (see `patchItem`). */
 export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
@@ -77,6 +92,12 @@ export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
       return LABEL_FIELDS;
     case "tangent":
       return TANGENT_FIELDS;
+    case "implicit":
+      return IMPLICIT_FIELDS;
+    case "parametric":
+      return PARAMETRIC_FIELDS;
+    case "polar":
+      return POLAR_FIELDS;
   }
 }
 
@@ -231,6 +252,62 @@ export function newTangent(scene: Scene, input: TangentInput = {}): TangentItem 
   };
 }
 
+export interface ImplicitInput {
+  /** For example `x^2 + y^2 = 25`. */
+  equation?: string;
+  id?: string;
+  color?: string;
+}
+
+/** A new implicit curve. */
+export function newImplicit(scene: Scene, input: ImplicitInput = {}): ImplicitItem {
+  return { id: input.id ?? nextItemId(scene, "c"), kind: "implicit", equation: input.equation ?? "", color: input.color ?? nextColor(scene), visible: true };
+}
+
+export interface ParametricInput {
+  x?: string;
+  y?: string;
+  tMin?: string | number;
+  tMax?: string | number;
+  id?: string;
+  color?: string;
+}
+
+/** A new parametric curve (default t from 0 to 2π). */
+export function newParametric(scene: Scene, input: ParametricInput = {}): ParametricItem {
+  return {
+    id: input.id ?? nextItemId(scene, "c"),
+    kind: "parametric",
+    x: input.x ?? "",
+    y: input.y ?? "",
+    tMin: String(input.tMin ?? CURVE_RANGE_DEFAULTS.tMin),
+    tMax: String(input.tMax ?? CURVE_RANGE_DEFAULTS.tMax),
+    color: input.color ?? nextColor(scene),
+    visible: true,
+  };
+}
+
+export interface PolarInput {
+  r?: string;
+  tMin?: string | number;
+  tMax?: string | number;
+  id?: string;
+  color?: string;
+}
+
+/** A new polar curve (default theta from 0 to 2π). */
+export function newPolar(scene: Scene, input: PolarInput = {}): PolarItem {
+  return {
+    id: input.id ?? nextItemId(scene, "c"),
+    kind: "polar",
+    r: input.r ?? "",
+    tMin: String(input.tMin ?? CURVE_RANGE_DEFAULTS.tMin),
+    tMax: String(input.tMax ?? CURVE_RANGE_DEFAULTS.tMax),
+    color: input.color ?? nextColor(scene),
+    visible: true,
+  };
+}
+
 /** Same expression text, ignoring spaces and a leading `y =`: `x^2` matches `y = x ^ 2`. */
 export function sameExpr(a: string, b: string): boolean {
   const norm = (s: string) => s.replace(/^\s*y\s*=/, "").replace(/\s+/g, "");
@@ -288,7 +365,8 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
     if (value === undefined) continue;
     if (value === null && (key === "domain" || key === "label")) delete next[key];
     else if (key === "domain") next.domain = { ...(value as Domain) };
-    else if ((key === "x" || key === "y") && item.kind === "point") next[key] = String(value);
+    else if ((key === "x" || key === "y") && (item.kind === "point" || item.kind === "parametric")) next[key] = String(value);
+    else if (key === "tMin" || key === "tMax") next[key] = String(value);
     else if ((key === "x" || key === "y") && item.kind === "label") next[key] = typeof value === "string" ? Number(value) : value;
     else next[key] = value;
   }
@@ -320,7 +398,7 @@ export function setRegionShape(scene: Scene, id: string, shape: RegionItem["shap
 }
 
 /** A text field of an item that holds an expression. */
-export type ItemField = "expr" | RegionField | "x" | "y" | "at";
+export type ItemField = "expr" | RegionField | "x" | "y" | "at" | CurveField;
 
 /** An expression of an item that cannot be read. */
 export interface FieldError {
@@ -336,6 +414,7 @@ export interface FieldError {
  * an expression may use their names.
  */
 export function itemErrors(item: Item, params: Params = {}): FieldError[] {
+  if (item.kind === "implicit" || item.kind === "parametric" || item.kind === "polar") return curveFieldErrors(item, params);
   const fields: [ItemField, string][] = (() => {
     switch (item.kind) {
       case "function":

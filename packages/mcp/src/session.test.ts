@@ -184,3 +184,18 @@ describe("parameters and annotations", () => {
     expect(text).toContain("f1 and f2 meet at");
   });
 });
+
+describe("curves", () => {
+  it("adds implicit, parametric and polar curves and checks them", () => {
+    const s = new GraphSession();
+    expect(s.addImplicit({ equation: "x^2 + y^2 = 25" })).toMatchObject({ ok: true, id: "c1" });
+    expect(s.addParametric({ x: "cos(t)", y: "sin(t)", tMax: "pi" })).toMatchObject({ ok: true, id: "c2" });
+    expect(s.addPolar({ r: "1 + cos(theta)" })).toMatchObject({ ok: true, id: "c3" });
+    expect(s.addImplicit({ equation: "x^2 + w = 1" })).toMatchObject({ ok: false });
+    expect(s.addParametric({ x: "t" })).toMatchObject({ ok: false });
+    expect(s.addPolar({ r: "t" })).toMatchObject({ ok: false });
+    expect(s.updateItem("c3", { tMax: 3 })).toMatchObject({ ok: true });
+    expect(s.updateItem("c1", { r: "1" })).toMatchObject({ ok: false });
+    expect(s.scene.items[2]).toMatchObject({ tMax: "3" });
+  });
+});

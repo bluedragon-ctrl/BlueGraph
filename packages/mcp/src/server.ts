@@ -34,6 +34,9 @@ redraws every graph that uses it. Points (add_point; coordinates may use paramet
 and tangents (add_tangent: the tangent line of y = f at x = at) annotate the graph. analyze lists zeros, local maxima
 and minima, y-intercepts and intersections of the visible functions, so you can explain them and mark them with add_point.
 
+Other curves: add_implicit for an equation in x and y ("x^2 + y^2 = 25", "y^2 = x^3 - x"; marching squares, so any equation works),
+add_parametric for (x(t), y(t)) and add_polar for r = f(theta). The ranges of t and theta are expressions (default 0 to 2*pi).
+
 Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
 
 const DomainInput = z
@@ -154,6 +157,54 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     async ({ domain, ...args }) => edited(session, session.addRegion({ ...args, ...(domain ? { domain } : {}) })),
   );
 
+  const RangeFields = {
+    tMin: z.union([z.number(), z.string()]).optional().describe("Start of the range, a number or expression such as pi (default 0)."),
+    tMax: z.union([z.number(), z.string()]).optional().describe("End of the range, a number or expression such as 2*pi (default 2*pi)."),
+    id: z.string().min(1).optional().describe("A name for the item (default c1, c2, ...)."),
+    color: z.string().optional().describe("Pencil colour as #rrggbb."),
+  };
+
+  server.registerTool(
+    "add_implicit",
+    {
+      title: "Add implicit curve",
+      description: 'Draws the curve of an equation in x and y, e.g. "x^2 + y^2 = 25" (circle), "x*y = 4", "y^2 = x^3 - x". Parameters may be used. A side may be left out ("= 0").',
+      inputSchema: {
+        equation: z.string().describe("The equation with one = sign."),
+        id: z.string().min(1).optional().describe("A name for the item (default c1, c2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb."),
+      },
+    },
+    async (args) => edited(session, session.addImplicit(args)),
+  );
+
+  server.registerTool(
+    "add_parametric",
+    {
+      title: "Add parametric curve",
+      description: 'Draws the curve (x(t), y(t)) for tMin ≤ t ≤ tMax, e.g. x = "3cos(t)", y = "2sin(t)" (an ellipse) or a Lissajous figure.',
+      inputSchema: {
+        x: z.string().describe("x as an expression in t."),
+        y: z.string().describe("y as an expression in t."),
+        ...RangeFields,
+      },
+    },
+    async ({ tMin, tMax, ...rest }) => edited(session, session.addParametric({ ...rest, ...(tMin !== undefined ? { tMin } : {}), ...(tMax !== undefined ? { tMax } : {}) })),
+  );
+
+  server.registerTool(
+    "add_polar",
+    {
+      title: "Add polar curve",
+      description: 'Draws the polar curve r = f(theta) (radians) for tMin ≤ theta ≤ tMax, e.g. r = "1 + cos(theta)" (cardioid), "2sin(3theta)" (rose). r may be negative.',
+      inputSchema: {
+        r: z.string().describe("r as an expression in theta."),
+        ...RangeFields,
+      },
+    },
+    async ({ tMin, tMax, ...rest }) => edited(session, session.addPolar({ ...rest, ...(tMin !== undefined ? { tMin } : {}), ...(tMax !== undefined ? { tMax } : {}) })),
+  );
+
   server.registerTool(
     "add_parameter",
     {
@@ -249,13 +300,18 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         "regions have f, g, inequality, color, visible, style, tone, angle, domain. domain: null removes the x-range. " +
         "Giving a between-region an inequality (or an inequality region f) changes its kind. " +
         "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
-        "labels x, y, text, color, visible; tangents f, at, color, visible.",
+        "labels x, y, text, color, visible; tangents f, at, color, visible; implicit curves equation, color, visible; " +
+        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible.",
       inputSchema: {
         id: z.string().describe("The item to change."),
         expr: z.string().optional(),
         f: z.string().optional(),
         g: z.string().optional(),
         inequality: z.string().optional(),
+        equation: z.string().optional(),
+        r: z.string().optional(),
+        tMin: z.union([z.number(), z.string()]).optional(),
+        tMax: z.union([z.number(), z.string()]).optional(),
         name: z.string().optional(),
         value: z.number().optional(),
         min: z.number().optional(),
@@ -298,7 +354,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         '{"id": "r1", "kind": "region", "shape": "between", "f": "x^2", "g": "0", "domain": {"min": 0, "max": 2}}]}. ' +
         'Regions: shape "between" with f and g, or shape "inequality" with inequality; optional color, style, tone, angle, domain, visible. ' +
         'Other items: {"kind": "parameter", "id": "a", "name": "a", "value": 2, "min": -5, "max": 5, "step": 0.1}, {"kind": "point", "id": "pt1", "x": "1", "y": "a", "label": "A"}, ' +
-        '{"kind": "label", "id": "l1", "x": 1, "y": 2, "text": "hello"}, {"kind": "tangent", "id": "t1", "f": "x^2", "at": "1"}. Put parameters before the items that use them.',
+        '{"kind": "label", "id": "l1", "x": 1, "y": 2, "text": "hello"}, {"kind": "tangent", "id": "t1", "f": "x^2", "at": "1"}, {"kind": "implicit", "id": "c1", "equation": "x^2 + y^2 = 25"}, {"kind": "parametric", "id": "c2", "x": "cos(t)", "y": "sin(t)", "tMin": "0", "tMax": "2*pi"}, {"kind": "polar", "id": "c3", "r": "1 + cos(theta)"}. Put parameters before the items that use them.',
       inputSchema: { scene: z.record(z.string(), z.unknown()).describe("The scene document.") },
       annotations: { destructiveHint: true, idempotentHint: true },
     },
