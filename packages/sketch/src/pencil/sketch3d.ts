@@ -236,7 +236,11 @@ function fillTriangle(r: Raster, index: number, bounds: Surface, a: Projected, b
   }
 }
 
-/** Whether a point at `depth` is not behind something in the buffer (the nearest of its neighbours decides, so lines along an edge survive). */
+/**
+ * Whether a point at `depth` is not behind something in the buffer. The
+ * farthest of the 3 × 3 pixels around it decides, so a line along the
+ * border of a surface (or next to empty paper) stays visible.
+ */
 function seen(r: Raster, x: number, y: number, depth: number, ignore = NO_ITEM): boolean {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
@@ -545,7 +549,7 @@ function drawSolidLines(r: Raster, index: number, view: SolidView, color: string
     if (points.length === 2) for (const piece of rulerLine(points[0]!, points[1]!, { looseness, rng })) add(piece, pen);
     else for (const piece of handCurve(points, { looseness, rng })) add(piece, pen);
   };
-  // An edge or rim: a run of segments that is not hidden by its own solid's faces (that is what dashes show) but by others'.
+  // An edge or rim is dashed wherever anything in the buffer is in front of it: its own solid's front faces, other solids or surfaces.
   for (const run of view.runs) {
     const { seen: shown, hidden } = splitVisibility(r, run.points, NO_ITEM);
     for (const points of shown) stroke(points, seenPen);
