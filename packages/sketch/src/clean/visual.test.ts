@@ -142,6 +142,19 @@ const CASES: Case[] = [
       ],
     },
   },
+  {
+    name: "solids-cut",
+    width: 360,
+    height: 320,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 },
+      items: [
+        { id: "tall", kind: "solid", shape: "cuboid", x: -1, y: 0, width: 2, depth: 2, height: 10, color: "#1f5fbf" },
+        { id: "ball", kind: "solid", shape: "sphere", x: 3.2, y: 2, z: 1, radius: 1.5, color: "#2e8b57" },
+      ],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {

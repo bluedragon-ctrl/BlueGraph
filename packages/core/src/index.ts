@@ -173,4 +173,4 @@ export {
 } from "./space.js";
 export { curveGeometry, curveFieldErrors, equationExpression, itemCurve, marchingSquares, sampleParametric, type CurveField, type CurveGeometry } from "./curves.js";
 
-export { faceFacing, faceNormals, regularPolygon, solidMesh, solidSilhouette, solidSpec, type SolidFace, type SolidMesh, type SolidSpec } from "./solids.js";
+export { clipPolylineToBox, clipSolidMesh, faceFacing, faceNormals, regularPolygon, solidMesh, solidSilhouette, solidSpec, type SolidFace, type SolidMesh, type SolidSpec } from "./solids.js";

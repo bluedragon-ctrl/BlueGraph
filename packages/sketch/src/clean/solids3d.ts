@@ -6,7 +6,7 @@
  * the pencil look takes the mesh into its depth buffer and decides what is
  * hidden from that, but uses the same lines and letters.
  */
-import { faceFacing, faceNormals, solidMesh, solidSilhouette, dot, type Projection, type Projected, type Scene, type SolidItem, type SolidMesh, type Vec3 } from "@bluegraph/core";
+import { clipPolylineToBox, clipSolidMesh, faceFacing, faceNormals, solidMesh, solidSilhouette, dot, type Projection, type Projected, type Scene, type SolidItem, type SolidMesh, type Vec3 } from "@bluegraph/core";
 import { placeOutside, type BoxLabel } from "./render3d.js";
 
 /** Height of the letters at corners, in CSS pixels. */
@@ -80,7 +80,8 @@ export function solidsOf(scene: Scene): SolidItem[] {
 
 /** Looks at a solid through `p`; `light` is the direction of the light in normalized coordinates. */
 export function viewSolid(item: SolidItem, p: Projection, light: Vec3): SolidView {
-  const mesh = solidMesh(item);
+  // Like surfaces, solids are cut at the walls of the box.
+  const mesh = clipSolidMesh(solidMesh(item), p.box);
   const half = halfBox(p);
   const projected = mesh.vertices.map(([x, y, z]) => p.project(x, y, z));
   const faces: ViewFace[] = mesh.faces.map((face) => ({
@@ -89,7 +90,7 @@ export function viewSolid(item: SolidItem, p: Projection, light: Vec3): SolidVie
     darkness: faceNormals(mesh, face, half).map((n) => solidDarkness(n, light)),
     facing: faceFacing(mesh, face, half, p.toViewer),
   }));
-  const depth = projected.reduce((sum, q) => sum + q[2], 0) / projected.length;
+  const depth = projected.length === 0 ? 0 : projected.reduce((sum, q) => sum + q[2], 0) / projected.length;
   return { item, mesh, faces, runs: edgeRuns(mesh, faces, projected), silhouettes: silhouettes(item, p), labels: cornerLabels(mesh, projected), depth };
 }
 
@@ -124,7 +125,9 @@ function edgeRuns(mesh: SolidMesh, faces: ViewFace[], projected: Projected[]): E
 }
 
 function silhouettes(item: SolidItem, p: Projection): Projected[][] {
-  return solidSilhouette(item, p.box, p.toViewer).map((line) => line.map(([x, y, z]) => p.project(x, y, z)));
+  return solidSilhouette(item, p.box, p.toViewer)
+    .flatMap((line) => clipPolylineToBox(line, p.box))
+    .map((line) => line.map(([x, y, z]) => p.project(x, y, z)));
 }
 
 /** Letters beside the corners, pushed away from the middle of the solid on the screen. */
