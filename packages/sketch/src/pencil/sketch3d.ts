@@ -125,7 +125,8 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
   {
     const rng = rngFor("edges");
     const back = { color: theme.graphite, width: theme.axisWidth * 0.8, opacity: 0.8 };
-    const front = { color: theme.graphite, width: theme.axisWidth * 0.8, opacity: 0.92 };
+    // The three edges at the corner nearest the viewer run across whatever is in the box: drawn faintly (as in the clean look), so they do not cut through it.
+    const front = { color: theme.graphite, width: theme.axisWidth * 0.6, opacity: 0.4 };
     for (const line of box.back) ruled(line, hidden, looseness, rng, (pts) => add(pts, back, rng));
     for (const line of box.front) ruled(line, hidden, looseness, rng, (pts) => add(pts, front, rng));
   }
