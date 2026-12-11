@@ -3,7 +3,7 @@ import { createProjection } from "./space.js";
 import { SOLID_SHAPES, parseScene, type SolidItem, type SolidShape } from "./scene.js";
 import { newSolid } from "./edit.js";
 import { createScene } from "./scene.js";
-import { faceNormals, regularPolygon, solidMesh, solidSilhouette, solidSpec } from "./solids.js";
+import { clipPolylineToBox, clipSolidMesh, faceNormals, regularPolygon, solidMesh, solidSilhouette, solidSpec, type SolidMesh } from "./solids.js";
 
 function solid(shape: SolidShape, extra: Partial<SolidItem> = {}): SolidItem {
   return newSolid(createScene("3d"), { shape, ...extra });
@@ -158,4 +158,66 @@ describe("solid items in a scene", () => {
     expect(bad({ radius: 2, height: 4 })).toBe(true);
   });
 
+});
+
+describe("solids cut at the box", () => {
+  const box = { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 };
+  /** Each edge of a closed mesh borders exactly two faces, once in each direction. */
+  const expectClosed = (mesh: SolidMesh, what: string) => {
+    const edges = new Map<string, number>();
+    for (const face of mesh.faces) face.corners.forEach((a, k) => {
+      const key = `${a}>${face.corners[(k + 1) % face.corners.length]}`;
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    });
+    for (const [key, count] of edges) {
+      const [a, b] = key.split(">");
+      expect(count, `${what}: ${key}`).toBe(1);
+      expect(edges.get(`${b}>${a}`), `${what}: ${key} has no twin`).toBe(1);
+    }
+  };
+
+  it("leaves a solid inside the box as it is", () => {
+    const mesh = solidMesh(solid("cube"));
+    expect(clipSolidMesh(mesh, box)).toBe(mesh);
+  });
+
+  it("cuts a cuboid at the top of the box and closes it with a lid there", () => {
+    const mesh = clipSolidMesh(solidMesh(solid("cuboid", { width: 2, depth: 2, height: 10 })), box);
+    expect(mesh.vertices.every((v) => v[2] <= 8 + 1e-9)).toBe(true);
+    expect(mesh.faces).toHaveLength(6);
+    const lid = mesh.faces.find((f) => f.corners.every((i) => Math.abs(mesh.vertices[i]![2] - 8) < 1e-9))!;
+    expect(faceNormals(mesh, lid, [1, 1, 1])[0]![2]).toBeCloseTo(1);
+    // Bottom, the four upright edges, and the outline of the lid.
+    expect(mesh.creases.reduce((n, line) => n + line.length - 1, 0)).toBe(12);
+    expect(mesh.labels.map((l) => l.text).join("")).toBe("ABCD");
+    expectClosed(mesh, "cuboid");
+  });
+
+  it("keeps every shape closed when walls cut it, also at an edge of the box", () => {
+    for (const shape of SOLID_SHAPES) {
+      const mesh = clipSolidMesh(solidMesh(solid(shape, { x: 3.5, y: 3.2, z: -0.5, side: 2, radius: 1.5, height: 3 })), box);
+      expect(mesh.faces.length, shape).toBeGreaterThan(0);
+      for (const v of mesh.vertices) {
+        expect(v[0], shape).toBeLessThanOrEqual(4 + 1e-9);
+        expect(v[1], shape).toBeLessThanOrEqual(4 + 1e-9);
+        expect(v[2], shape).toBeGreaterThanOrEqual(-1e-9);
+      }
+      expectClosed(mesh, shape);
+    }
+  });
+
+  it("drops a solid outside the box", () => {
+    const mesh = clipSolidMesh(solidMesh(solid("cube", { x: 10 })), box);
+    expect(mesh.faces).toEqual([]);
+    expect(mesh.vertices).toEqual([]);
+  });
+
+  it("cuts a polyline into the parts inside the box", () => {
+    const parts = clipPolylineToBox([[-6, 0, 1], [0, 0, 1], [0, 0, 10], [0, 1, 4]], box);
+    expect(parts).toHaveLength(2);
+    expect(parts[0]![0]).toEqual([-4, 0, 1]);
+    expect(parts[0]![2]![2]).toBeCloseTo(8);
+    expect(parts[1]![0]![2]).toBeCloseTo(8);
+    expect(parts[1]![1]).toEqual([0, 1, 4]);
+  });
 });

@@ -18,7 +18,7 @@ import { dot, normalizeVector, sceneParams, type Box, type Projected, type Proje
 import type { SanitizedStroke } from "@bluegraph/pencil";
 import { boxLayout, cachedSurface, lightDirection, newellNormal, type ScreenLine } from "../clean/render3d.js";
 import type { ItemError } from "../clean/render.js";
-import { darkness as toneOf1, dashPolyline, solidsOf, viewSolid, type SolidView } from "../clean/solids3d.js";
+import { darkness as toneOf1, dashPolyline, viewSolids, type SolidView } from "../clean/solids3d.js";
 import { pageDirection } from "../shading.js";
 import { handCurve, handLine, rulerLine } from "./hand.js";
 import { createRng, hashString, mixSeed, type Rng } from "./random.js";
@@ -91,12 +91,13 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
   const surfaces: Surface[] = [];
   const wires: { surface: Surface; lines: Vec3[][] }[] = [];
   const bodies: { surface: Surface; index: number; view: SolidView }[] = [];
+  const views = new Map(viewSolids(scene, p, light, box.labels).map((view) => [view.item.id, view]));
   for (const item of scene.items) {
-    if (item.kind === "solid" && item.visible) {
+    const view = views.get(item.id);
+    if (view) {
       const index = surfaces.length;
-      const surface: Surface = { item, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      const surface: Surface = { item: view.item, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
       surfaces.push(surface);
-      const view = viewSolid(item, p, light);
       fillSolid(raster, index, surface, view);
       bodies.push({ surface, index, view });
       continue;
@@ -125,7 +126,8 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
   {
     const rng = rngFor("edges");
     const back = { color: theme.graphite, width: theme.axisWidth * 0.8, opacity: 0.8 };
-    const front = { color: theme.graphite, width: theme.axisWidth * 0.8, opacity: 0.92 };
+    // The three edges at the corner nearest the viewer run across whatever is in the box: drawn faintly (as in the clean look), so they do not cut through it.
+    const front = { color: theme.graphite, width: theme.axisWidth * 0.6, opacity: 0.4 };
     for (const line of box.back) ruled(line, hidden, looseness, rng, (pts) => add(pts, back, rng));
     for (const line of box.front) ruled(line, hidden, looseness, rng, (pts) => add(pts, front, rng));
   }
@@ -236,7 +238,11 @@ function fillTriangle(r: Raster, index: number, bounds: Surface, a: Projected, b
   }
 }
 
-/** Whether a point at `depth` is not behind something in the buffer (the nearest of its neighbours decides, so lines along an edge survive). */
+/**
+ * Whether a point at `depth` is not behind something in the buffer. The
+ * farthest of the 3 × 3 pixels around it decides, so a line along the
+ * border of a surface (or next to empty paper) stays visible.
+ */
 function seen(r: Raster, x: number, y: number, depth: number, ignore = NO_ITEM): boolean {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
@@ -440,21 +446,22 @@ function hatchSurface(r: Raster, index: number, surface: Surface, theme: PencilT
       const t1 = Math.max(...along);
       // Lines of lighter classes need a darker place to appear, so tone thickens gradually.
       const threshold = layer.from + layer.step * (((k % layer.classes) + layer.classes) % layer.classes) + 0.04 * rng.signed();
-      let runStart = -1;
+      // Positions along the line are negative before its foot point, so "no run" is null, not -1.
+      let runStart: number | null = null;
       let gap = 0;
-      let lastIn = -1;
+      let lastIn = 0;
       for (let t = Math.floor(t0); t <= Math.ceil(t1) + 1; t++) {
         const tone = t <= t1 ? toneAt(origin[0] + d[0] * t, origin[1] + d[1] * t) : -1;
         if (tone >= threshold) {
-          if (runStart < 0) runStart = t;
+          if (runStart === null) runStart = t;
           lastIn = t;
           gap = 0;
-        } else if (runStart >= 0 && ++gap > 2) {
+        } else if (runStart !== null && ++gap > 2) {
           emitRun(runStart, lastIn);
-          runStart = -1;
+          runStart = null;
         }
       }
-      if (runStart >= 0) emitRun(runStart, lastIn);
+      if (runStart !== null) emitRun(runStart, lastIn);
 
       function emitRun(from: number, to: number): void {
         const inA = inset + rng.range(0.3, 0.8 + 2.2 * looseness);
@@ -544,7 +551,7 @@ function drawSolidLines(r: Raster, index: number, view: SolidView, color: string
     if (points.length === 2) for (const piece of rulerLine(points[0]!, points[1]!, { looseness, rng })) add(piece, pen);
     else for (const piece of handCurve(points, { looseness, rng })) add(piece, pen);
   };
-  // An edge or rim: a run of segments that is not hidden by its own solid's faces (that is what dashes show) but by others'.
+  // An edge or rim is dashed wherever anything in the buffer is in front of it: its own solid's front faces, other solids or surfaces.
   for (const run of view.runs) {
     const { seen: shown, hidden } = splitVisibility(r, run.points, NO_ITEM);
     for (const points of shown) stroke(points, seenPen);

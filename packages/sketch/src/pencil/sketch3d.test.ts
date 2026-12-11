@@ -1,4 +1,4 @@
-import { createScene, parseScene, type Scene, type SceneInput } from "@bluegraph/core";
+import { createProjection, createScene, parseScene, type Scene, type SceneInput } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
 import { sketchScene } from "./sketch.js";
 
@@ -89,6 +89,18 @@ describe("3D pencil sketch", () => {
       const withSolid = sketchScene(sceneOf({ items: [{ ...cube, shape: "cuboid", width: 6, depth: 6, height: 6 }] }), SIZE);
       expect(withSolid.strokes.length).toBeGreaterThan(without.strokes.length);
       expect(own(withSolid).length).toBeGreaterThan(20);
+    });
+
+    it("tones a tall solid all the way down, not only near the top", () => {
+      // Hatch lines are laid out from the page origin; the parts before their foot point used to be dropped.
+      const box = { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 };
+      const scene = sceneOf({ box, axes: false, grid: false, items: [{ ...cube, shape: "cuboid", width: 2, depth: 2, height: 8, labels: false }] });
+      const strokes = own(sketchScene(scene, SIZE));
+      const thinnest = Math.min(...strokes.map((s) => s.width));
+      const hatch = strokes.filter((s) => s.width === thinnest);
+      const p = createProjection(scene.box, scene.camera, SIZE.width, SIZE.height);
+      const quarterUp = p.project(1, 1, 2)[1];
+      expect(hatch.filter((s) => s.start[1] > quarterUp).length).toBeGreaterThan(5);
     });
 
     it("is deterministic", () => {

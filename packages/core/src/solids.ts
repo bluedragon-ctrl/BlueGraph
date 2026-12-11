@@ -263,3 +263,257 @@ export function faceFacing(mesh: SolidMesh, face: SolidFace, half: Vec3, toViewe
   const sum: Vec3 = normals.reduce<Vec3>((s, n) => [s[0] + n[0], s[1] + n[1], s[2] + n[2]], [0, 0, 0]);
   return dot(sum, toViewer) / normals.length;
 }
+
+/** A wall of the box: points with `side · (p[axis] − value) ≤ 0` are inside. */
+interface Wall {
+  axis: 0 | 1 | 2;
+  value: number;
+  side: 1 | -1;
+}
+
+function wallsOf(box: Box): Wall[] {
+  return [
+    { axis: 0, value: box.xMin, side: -1 },
+    { axis: 0, value: box.xMax, side: 1 },
+    { axis: 1, value: box.yMin, side: -1 },
+    { axis: 1, value: box.yMax, side: 1 },
+    { axis: 2, value: box.zMin, side: -1 },
+    { axis: 2, value: box.zMax, side: 1 },
+  ];
+}
+
+/** How far inside a wall a point is (negative: outside). */
+const inside = (w: Wall, p: Vec3) => w.side * (w.value - p[w.axis]);
+
+/** Tolerance for "on a wall", from the size of the box. */
+function tolerance(box: Box): number {
+  return 1e-9 * Math.max(box.xMax - box.xMin, box.yMax - box.yMin, box.zMax - box.zMin);
+}
+
+/**
+ * The part of a solid inside the box, like a surface is cut at the top and
+ * bottom of the box. Where a wall cuts it, the cut becomes a flat face (a
+ * cap) whose outline is a crease, so a student sees where the solid was
+ * cut. Letters stay only at corners inside the box. A solid inside the box
+ * comes back unchanged. Solids are convex, so the cap on a wall is that wall
+ * cut by the planes of all faces.
+ */
+export function clipSolidMesh(mesh: SolidMesh, box: Box): SolidMesh {
+  const eps = tolerance(box);
+  const walls = wallsOf(box).filter((w) => mesh.vertices.some((v) => inside(w, v) < -eps));
+  if (walls.length === 0) return mesh;
+  const vertices = mesh.vertices.slice();
+  const cuts = new Map<string, number>();
+  /** The point where the segment between two vertices crosses a wall; the same for every face and crease that share the segment. */
+  const cut = (a: number, b: number, wall: number): number => {
+    const [lo, hi] = a < b ? [a, b] : [b, a];
+    const w = walls[wall]!;
+    const sLo = inside(w, vertices[lo]!);
+    const sHi = inside(w, vertices[hi]!);
+    if (Math.abs(sLo) <= eps) return lo;
+    if (Math.abs(sHi) <= eps) return hi;
+    const key = `${lo}|${hi}|${wall}`;
+    let index = cuts.get(key);
+    if (index === undefined) {
+      const t = sLo / (sLo - sHi);
+      const p = vertices[lo]!;
+      const q = vertices[hi]!;
+      const point: [number, number, number] = [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t];
+      // Exactly on the wall, so caps find it.
+      point[w.axis] = w.value;
+      index = vertices.length;
+      vertices.push(point);
+      cuts.set(key, index);
+    }
+    return index;
+  };
+  const isIn = (wall: number, v: number) => inside(walls[wall]!, vertices[v]!) >= -eps;
+
+  // Faces, wall by wall (Sutherland–Hodgman), carrying the corner normals of round faces along.
+  const faces: SolidFace[] = [];
+  for (const face of mesh.faces) {
+    let corners = face.corners.map((v, k) => ({ v, n: face.normals?.[k] }));
+    for (let wall = 0; wall < walls.length && corners.length >= 3; wall++) {
+      const out: typeof corners = [];
+      for (let k = 0; k < corners.length; k++) {
+        const prev = corners[(k + corners.length - 1) % corners.length]!;
+        const cur = corners[k]!;
+        const curIn = isIn(wall, cur.v);
+        if (curIn !== isIn(wall, prev.v)) {
+          const v = cut(prev.v, cur.v, wall);
+          const w = walls[wall]!;
+          const sp = inside(w, vertices[prev.v]!);
+          const t = sp / (sp - inside(w, vertices[cur.v]!));
+          const n = prev.n && cur.n ? normalizeVector([prev.n[0] + (cur.n[0] - prev.n[0]) * t, prev.n[1] + (cur.n[1] - prev.n[1]) * t, prev.n[2] + (cur.n[2] - prev.n[2]) * t]) : undefined;
+          out.push({ v, n });
+        }
+        if (curIn) out.push(cur);
+      }
+      corners = out.filter((c, k) => c.v !== out[(k + out.length - 1) % out.length]!.v);
+    }
+    if (corners.length < 3) continue;
+    faces.push(face.normals ? { corners: corners.map((c) => c.v), normals: corners.map((c) => c.n!) } : { corners: corners.map((c) => c.v) });
+  }
+
+  // Creases: each segment wall by wall.
+  const segments: [number, number][] = [];
+  for (const line of mesh.creases) {
+    for (let k = 0; k + 1 < line.length; k++) {
+      let a = line[k]!;
+      let b = line[k + 1]!;
+      let keep = true;
+      for (let wall = 0; wall < walls.length && keep; wall++) {
+        const aIn = isIn(wall, a);
+        const bIn = isIn(wall, b);
+        if (!aIn && !bIn) keep = false;
+        else if (!aIn) a = cut(a, b, wall);
+        else if (!bIn) b = cut(a, b, wall);
+      }
+      if (keep && a !== b) segments.push([a, b]);
+    }
+  }
+
+  // Caps: each wall that cuts the solid, cut by the planes of all faces (the solid is convex).
+  const planes = mesh.faces.map((face) => {
+    const points = face.corners.map((i) => mesh.vertices[i]!);
+    const normal = newell(points);
+    return { normal, offset: dot(normal, points[0]!) };
+  });
+  const span = Math.max(box.xMax - box.xMin, box.yMax - box.yMin, box.zMax - box.zMin);
+  const near = 1e-7 * span;
+  const snap = (point: Vec3): number => {
+    const found = vertices.findIndex((v) => Math.abs(v[0] - point[0]) <= near && Math.abs(v[1] - point[1]) <= near && Math.abs(v[2] - point[2]) <= near);
+    if (found >= 0) return found;
+    vertices.push(point);
+    return vertices.length - 1;
+  };
+  for (const w of walls) {
+    let polygon = wallRectangle(box, w);
+    for (const { normal, offset } of planes) {
+      polygon = clipPolygon(polygon, (q) => offset - dot(normal, q), eps);
+      if (polygon.length < 3) break;
+    }
+    if (polygon.length < 3) continue;
+    const corners = polygon.map(snap).filter((v, k, all) => v !== all[(k + all.length - 1) % all.length]);
+    if (corners.length < 3) continue;
+    faces.push({ corners });
+    corners.forEach((v, k) => segments.push([v, corners[(k + 1) % corners.length]!]));
+  }
+
+  // Keep the vertices in use, each segment once.
+  const used = new Map<number, number>();
+  const keep = (v: number) => {
+    let index = used.get(v);
+    if (index === undefined) {
+      index = used.size;
+      used.set(v, index);
+    }
+    return index;
+  };
+  const outFaces = faces.map((f) => ({ ...f, corners: f.corners.map(keep) }));
+  const seen = new Set<string>();
+  const creases: number[][] = [];
+  for (const [a, b] of segments) {
+    const key = a < b ? `${a}|${b}` : `${b}|${a}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const last = creases[creases.length - 1];
+    const ka = keep(a);
+    const kb = keep(b);
+    if (last && last[last.length - 1] === ka) last.push(kb);
+    else creases.push([ka, kb]);
+  }
+  const labels = mesh.labels.filter(({ vertex }) => walls.every((_, wall) => isIn(wall, vertex))).map(({ text, vertex }) => ({ text, vertex: keep(vertex) }));
+  const outVertices: Vec3[] = new Array(used.size);
+  for (const [v, index] of used) outVertices[index] = vertices[v]!;
+  return { vertices: outVertices, faces: outFaces, creases, labels };
+}
+
+/** The wall of the box as a rectangle, counter-clockwise seen from outside the box. */
+function wallRectangle(box: Box, w: Wall): Vec3[] {
+  const lo = [box.xMin, box.yMin, box.zMin];
+  const hi = [box.xMax, box.yMax, box.zMax];
+  const b = ((w.axis + 1) % 3) as 0 | 1 | 2;
+  const c = ((w.axis + 2) % 3) as 0 | 1 | 2;
+  const corner = (u: number, v: number): Vec3 => {
+    const p: [number, number, number] = [0, 0, 0];
+    p[w.axis] = w.value;
+    p[b] = u;
+    p[c] = v;
+    return p;
+  };
+  // (b, c, axis) is right-handed, so b → c turns counter-clockwise seen from +axis.
+  const square = [corner(lo[b]!, lo[c]!), corner(hi[b]!, lo[c]!), corner(hi[b]!, hi[c]!), corner(lo[b]!, hi[c]!)];
+  return w.side > 0 ? square : square.reverse();
+}
+
+/** A convex polygon cut to where `inside(q) ≥ 0`. */
+function clipPolygon(polygon: Vec3[], insideOf: (q: Vec3) => number, eps: number): Vec3[] {
+  const out: Vec3[] = [];
+  for (let k = 0; k < polygon.length; k++) {
+    const prev = polygon[(k + polygon.length - 1) % polygon.length]!;
+    const cur = polygon[k]!;
+    const sp = insideOf(prev);
+    const sc = insideOf(cur);
+    if (sc >= -eps !== sp >= -eps) {
+      const t = sp / (sp - sc);
+      out.push([prev[0] + (cur[0] - prev[0]) * t, prev[1] + (cur[1] - prev[1]) * t, prev[2] + (cur[2] - prev[2]) * t]);
+    }
+    if (sc >= -eps) out.push(cur);
+  }
+  return out;
+}
+
+/** Newell's normal of a polygon (not normalized). */
+function newell(points: Vec3[]): Vec3 {
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i]!;
+    const b = points[(i + 1) % points.length]!;
+    nx += (a[1] - b[1]) * (a[2] + b[2]);
+    ny += (a[2] - b[2]) * (a[0] + b[0]);
+    nz += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  return [nx, ny, nz];
+}
+
+/** The parts of a polyline inside the box. */
+export function clipPolylineToBox(points: readonly Vec3[], box: Box): Vec3[][] {
+  const walls = wallsOf(box);
+  const eps = tolerance(box);
+  const out: Vec3[][] = [];
+  let current: Vec3[] = [];
+  const flush = () => {
+    if (current.length >= 2) out.push(current);
+    current = [];
+  };
+  for (let k = 0; k + 1 < points.length; k++) {
+    const a = points[k]!;
+    const b = points[k + 1]!;
+    let t0 = 0;
+    let t1 = 1;
+    for (const w of walls) {
+      const sa = inside(w, a);
+      const sb = inside(w, b);
+      if (sa < -eps && sb < -eps) {
+        t1 = -1;
+        break;
+      }
+      if (sa < -eps) t0 = Math.max(t0, sa / (sa - sb));
+      else if (sb < -eps) t1 = Math.min(t1, sa / (sa - sb));
+    }
+    if (t1 <= t0) {
+      flush();
+      continue;
+    }
+    const at = (t: number): Vec3 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    if (t0 > 0) flush();
+    if (current.length === 0) current.push(at(t0));
+    current.push(at(t1));
+    if (t1 < 1) flush();
+  }
+  flush();
+  return out;
+}

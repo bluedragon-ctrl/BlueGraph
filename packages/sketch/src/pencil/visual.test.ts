@@ -194,7 +194,21 @@ const CASES: Case[] = [
       items: [
         { id: "cyl", kind: "solid", shape: "cylinder", x: -2.2, y: -1.5, radius: 1, height: 3, color: "#1f5fbf" },
         { id: "cone", kind: "solid", shape: "cone", x: 2.2, y: -1.5, radius: 1.2, height: 3.5, color: "#c0392b" },
-        { id: "ball", kind: "solid", shape: "sphere", x: 0, y: 2.6, z: 1.5, radius: 1.5, color: "#2e8b57", style: "smudge" },
+        { id: "ball", kind: "solid", shape: "sphere", x: 0, y: 2.4, z: 1.5, radius: 1.5, color: "#2e8b57", style: "smudge" },
+      ],
+    },
+  },
+  // Solids cut at the walls of the box: a lid where the cuboid leaves through the top, a flat side and bottom on the sphere.
+  {
+    name: "pencil-solids-cut",
+    width: 360,
+    height: 320,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 },
+      items: [
+        { id: "tall", kind: "solid", shape: "cuboid", x: -1, y: 0, width: 2, depth: 2, height: 10, color: "#1f5fbf" },
+        { id: "ball", kind: "solid", shape: "sphere", x: 3.2, y: 2, z: 1, radius: 1.5, color: "#2e8b57" },
       ],
     },
   },
