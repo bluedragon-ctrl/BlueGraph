@@ -718,3 +718,29 @@ select {
   margin: 0;
   color: var(--muted);
 }
+
+/* --- solids --- */
+
+.so-shape {
+  align-self: flex-start;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+}
+
+.so-sizes,
+.so-place {
+  flex-wrap: wrap;
+}
+
+.so-field {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.so-field[hidden] {
+  display: none;
+}

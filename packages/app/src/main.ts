@@ -4,6 +4,7 @@ import { mountImplicitList, mountParametricList, mountPolarList } from "./curve-
 import { mountBoxRanges } from "./box-ranges.js";
 import { mountDimensionSwitch } from "./dimension-switch.js";
 import { mountFunctionList, mountSurfaceList } from "./function-list.js";
+import { mountSolidList } from "./solid-list.js";
 import { mountParameterList } from "./parameter-list.js";
 import { mountGraph } from "./graph.js";
 import { example3dScene, exampleScene } from "./example.js";
@@ -41,6 +42,7 @@ mountAnalysisPanel(flat, store);
 mountViewRanges(flat, store, { onEqualScale: (view) => graph.fitView(view) });
 const space = panelGroup("3d");
 mountSurfaceList(space, store);
+mountSolidList(space, store);
 mountBoxRanges(space, store);
 const showGroups = () => {
   flat.hidden = store.scene.dimension !== "2d";

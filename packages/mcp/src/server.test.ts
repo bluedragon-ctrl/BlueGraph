@@ -41,7 +41,7 @@ function textOf(result: { content: Content[] }): string {
 describe("BlueGraph MCP server", () => {
   it("lists its tools and explains the notation", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_surface", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_solid", "add_surface", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
     expect(client.getInstructions()).toMatch(/ln = natural log/);
   });
 
@@ -112,6 +112,23 @@ describe("BlueGraph MCP server", () => {
     expect(textOf(await call("export", { path: join(dir, "out", "graph.png"), look: "clean", width: 200, height: 150 }))).toMatch(/Saved a 400 × 300 px picture/);
     expect(readFileSync(join(dir, "out", "graph.png")).subarray(1, 4).toString()).toBe("PNG");
     expect((await call("export", { path: join(dir, "graph.txt") })).isError).toBe(true);
+  });
+
+  it("draws solids in a 3D graph and changes them", async () => {
+    await call("new_graph", { dimension: "3d", xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 });
+    expect(textOf(await call("add_solid", { shape: "pyramid", side: 3, height: 4, x: 1 }))).toBe("Added b1: pyramid at (1, 0, 0) (#1f5fbf).");
+    expect(textOf(await call("update_item", { id: "b1", shape: "cone", radius: 1.5, z: 1 }))).toBe("Updated b1: cone at (1, 0, 1) (#1f5fbf).");
+    const bad = await call("update_item", { id: "b1", expr: "x" });
+    expect(bad.isError).toBe(true);
+    expect(textOf(bad)).toMatch(/A solid has no field "expr"/);
+    expect((await call("add_solid", { shape: "cube", sides: 2 })).isError).toBe(true);
+    const result = await call("get_graph");
+    expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+    expect(textOf(result)).toMatch(/"kind":"solid"/);
+    await call("new_graph", {});
+    const flat = await call("add_solid", { shape: "cube" });
+    expect(flat.isError).toBe(true);
+    expect(textOf(flat)).toMatch(/belongs to a 3D graph/);
   });
 
   it("draws a surface in a 3D graph and shows it in pencil", async () => {

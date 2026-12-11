@@ -168,6 +168,50 @@ const CASES: Case[] = [
       ],
     },
   },
+  // Solids: cube, pyramid and prism with lettered corners, hidden edges dashed; cylinder, cone and sphere with their outlines; a loose cuboid seen from below.
+  {
+    name: "pencil-solids-polyhedra",
+    width: 440,
+    height: 380,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 },
+      items: [
+        { id: "cube", kind: "solid", shape: "cube", x: -2, y: -1.5, side: 2.2, color: "#1f5fbf" },
+        { id: "pyr", kind: "solid", shape: "pyramid", x: 2.2, y: -1.5, side: 2.4, height: 3.5, color: "#c0392b" },
+        { id: "prism", kind: "solid", shape: "prism", x: 0, y: 2.6, side: 2, height: 3, color: "#2e8b57" },
+      ],
+    },
+  },
+  {
+    name: "pencil-solids-round",
+    width: 440,
+    height: 380,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 },
+      camera: { azimuth: 60, elevation: 30, zoom: 1 },
+      items: [
+        { id: "cyl", kind: "solid", shape: "cylinder", x: -2.2, y: -1.5, radius: 1, height: 3, color: "#1f5fbf" },
+        { id: "cone", kind: "solid", shape: "cone", x: 2.2, y: -1.5, radius: 1.2, height: 3.5, color: "#c0392b" },
+        { id: "ball", kind: "solid", shape: "sphere", x: 0, y: 2.6, z: 1.5, radius: 1.5, color: "#2e8b57", style: "smudge" },
+      ],
+    },
+  },
+  {
+    name: "pencil-solid-cuboid-below",
+    width: 360,
+    height: 300,
+    scene: {
+      dimension: "3d",
+      neatness: 0.2,
+      paper: "plain",
+      grid: false,
+      box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: -1, zMax: 7 },
+      camera: { azimuth: -40, elevation: -25, zoom: 1 },
+      items: [{ id: "brick", kind: "solid", shape: "cuboid", width: 4, depth: 2.5, height: 2, z: 2, color: "#7d3c98", style: "hatch" }],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {

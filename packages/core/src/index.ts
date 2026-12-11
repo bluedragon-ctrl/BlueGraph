@@ -12,12 +12,17 @@ export {
   DEFAULT_CAMERA,
   DimensionSchema,
   SurfaceItemSchema,
+  SOLID_SHAPES,
+  SolidItemSchema,
+  SolidShapeSchema,
   dimensionProblem,
   kindFitsDimension,
   type Box,
   type Camera,
   type Dimension,
   type SurfaceItem,
+  type SolidItem,
+  type SolidShape,
   ColorSchema,
   DEFAULT_VIEW,
   DomainSchema,
@@ -123,6 +128,8 @@ export {
   newPolar,
   newRegion,
   newSurface,
+  newSolid,
+  solidProblems,
   newTangent,
   patchFields,
   patchItem,
@@ -142,6 +149,7 @@ export {
   type PolarInput,
   type RegionInput,
   type SurfaceInput,
+  type SolidInput,
   type TangentInput,
 } from "./edit.js";
 export {
@@ -164,3 +172,5 @@ export {
   type Vec3,
 } from "./space.js";
 export { curveGeometry, curveFieldErrors, equationExpression, itemCurve, marchingSquares, sampleParametric, type CurveField, type CurveGeometry } from "./curves.js";
+
+export { faceFacing, faceNormals, regularPolygon, solidMesh, solidSilhouette, solidSpec, type SolidFace, type SolidMesh, type SolidSpec } from "./solids.js";

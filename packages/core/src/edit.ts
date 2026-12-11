@@ -16,6 +16,7 @@ import type { RegionField } from "./region.js";
 import {
   CURVE_RANGE_DEFAULTS,
   PARAMETER_DEFAULTS,
+  SolidItemSchema,
   REGION_DEFAULTS,
   type Domain,
   type FunctionItem,
@@ -29,6 +30,8 @@ import {
   type RegionItem,
   type Scene,
   type ShadingStyle,
+  type SolidItem,
+  type SolidShape,
   type SurfaceItem,
   type TangentItem,
 } from "./scene.js";
@@ -67,6 +70,16 @@ export interface ItemPatch {
   tMax?: string | number;
   /** Tangent: the x of the point of tangency, as an expression. */
   at?: string;
+  /** Solid: its shape, the height of its base, the sizes, and whether corners get letters. */
+  shape?: SolidShape;
+  z?: number;
+  side?: number;
+  width?: number;
+  depth?: number;
+  height?: number;
+  radius?: number;
+  sides?: number;
+  labels?: boolean;
 }
 
 const FUNCTION_FIELDS = ["expr", "color", "visible", "domain"] as const;
@@ -79,6 +92,7 @@ const IMPLICIT_FIELDS = ["equation", "color", "visible"] as const;
 const PARAMETRIC_FIELDS = ["x", "y", "tMin", "tMax", "color", "visible"] as const;
 const POLAR_FIELDS = ["r", "tMin", "tMax", "color", "visible"] as const;
 const SURFACE_FIELDS = ["expr", "color", "style", "visible"] as const;
+const SOLID_FIELDS = ["shape", "x", "y", "z", "side", "width", "depth", "height", "radius", "sides", "labels", "color", "style", "visible"] as const;
 
 /** The patch fields an item takes. A region takes f, g and inequality whatever its shape (see `patchItem`). */
 export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
@@ -103,6 +117,8 @@ export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
       return POLAR_FIELDS;
     case "surface":
       return SURFACE_FIELDS;
+    case "solid":
+      return SOLID_FIELDS;
   }
 }
 
@@ -327,6 +343,49 @@ export function newSurface(scene: Scene, input: SurfaceInput = {}): SurfaceItem 
   return { id: input.id ?? nextItemId(scene, "s"), kind: "surface", expr: input.expr ?? "", color: input.color ?? nextColor(scene), style: input.style ?? "crosshatch", visible: true };
 }
 
+export interface SolidInput {
+  shape: SolidShape;
+  id?: string;
+  /** The middle of the base (of a sphere: its middle); default the origin. */
+  x?: number;
+  y?: number;
+  z?: number;
+  side?: number;
+  width?: number;
+  depth?: number;
+  height?: number;
+  radius?: number;
+  sides?: number;
+  labels?: boolean;
+  color?: string;
+  style?: ShadingStyle;
+}
+
+/** A new solid of a 3D scene; only the sizes that were given are stored. */
+export function newSolid(scene: Scene, input: SolidInput): SolidItem {
+  const sizes = Object.fromEntries((["side", "width", "depth", "height", "radius", "sides"] as const).flatMap((k) => (input[k] === undefined ? [] : [[k, input[k]]])));
+  return {
+    id: input.id ?? nextItemId(scene, "b"),
+    kind: "solid",
+    shape: input.shape,
+    x: input.x ?? 0,
+    y: input.y ?? 0,
+    z: input.z ?? 0,
+    ...sizes,
+    labels: input.labels ?? true,
+    color: input.color ?? nextColor(scene),
+    style: input.style ?? "crosshatch",
+    visible: true,
+  };
+}
+
+/** Why a solid's numbers are not usable (one line each); empty when they are. The schema's rules, in words. */
+export function solidProblems(item: SolidItem): string[] {
+  const parsed = SolidItemSchema.safeParse(item);
+  if (parsed.success) return [];
+  return parsed.error.issues.map((issue) => `${item.id}: ${issue.path.join(".") || "solid"}: ${issue.message}`);
+}
+
 /** Same expression text, ignoring spaces and a leading `y =`: `x^2` matches `y = x ^ 2`. */
 export function sameExpr(a: string, b: string): boolean {
   const norm = (s: string) => s.replace(/^\s*y\s*=/, "").replace(/\s+/g, "");
@@ -386,7 +445,7 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
     else if (key === "domain") next.domain = { ...(value as Domain) };
     else if ((key === "x" || key === "y") && (item.kind === "point" || item.kind === "parametric")) next[key] = String(value);
     else if (key === "tMin" || key === "tMax") next[key] = String(value);
-    else if ((key === "x" || key === "y") && item.kind === "label") next[key] = typeof value === "string" ? Number(value) : value;
+    else if ((key === "x" || key === "y") && (item.kind === "label" || item.kind === "solid")) next[key] = typeof value === "string" ? Number(value) : value;
     else next[key] = value;
   }
   if (item.kind === "parameter" && patch.value === undefined) {

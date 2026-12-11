@@ -273,6 +273,43 @@ export const SurfaceItemSchema = z
   })
   .strict();
 
+/** The shapes of a solid item. */
+export const SOLID_SHAPES = ["cube", "cuboid", "prism", "pyramid", "cylinder", "cone", "sphere"] as const;
+export const SolidShapeSchema = z.enum(SOLID_SHAPES);
+
+const positive = z.number().finite().positive();
+
+/**
+ * A solid in a 3D scene. (x, y, z) is the middle of its base (the middle of
+ * a sphere); the base lies in a horizontal plane and the solid stands on it.
+ * Which size fields count depends on the shape (see `solidSpec`): cube `side`;
+ * cuboid `width` (along x), `depth` (along y) and `height`; prism and pyramid
+ * a regular base with `sides` corners of edge `side`, and `height`; cylinder
+ * and cone `radius` and `height`; sphere `radius`. Fields that are left out
+ * take a default.
+ */
+export const SolidItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("solid"),
+    shape: SolidShapeSchema,
+    x: z.number().finite().default(0),
+    y: z.number().finite().default(0),
+    z: z.number().finite().default(0),
+    side: positive.optional(),
+    width: positive.optional(),
+    depth: positive.optional(),
+    height: positive.optional(),
+    radius: positive.optional(),
+    sides: z.number().int().min(3).max(12).optional(),
+    /** Letters (A, B, C, …) at the corners of a solid with corners. */
+    labels: z.boolean().default(true),
+    color: ColorSchema.default("#1f5fbf"),
+    style: ShadingStyleSchema.default("crosshatch"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
 export const ItemSchema = z.discriminatedUnion("kind", [
   FunctionItemSchema,
   RegionItemSchema,
@@ -284,10 +321,11 @@ export const ItemSchema = z.discriminatedUnion("kind", [
   ParametricItemSchema,
   PolarItemSchema,
   SurfaceItemSchema,
+  SolidItemSchema,
 ]);
 
 /** Item kinds of 3D scenes; parameters belong to both. */
-const ITEM_KINDS_3D: ReadonlySet<string> = new Set(["surface"]);
+const ITEM_KINDS_3D: ReadonlySet<string> = new Set(["surface", "solid"]);
 
 /** Whether an item of this kind may be in a scene of `dimension`. */
 export function kindFitsDimension(kind: Item["kind"], dimension: Dimension): boolean {
@@ -300,7 +338,7 @@ export function dimensionProblem(kind: Item["kind"], dimension: Dimension): stri
   if (kindFitsDimension(kind, dimension)) return null;
   return dimension === "2d"
     ? `A ${kind} belongs to a 3D graph; switch the graph to 3D first (dimension "3d").`
-    : `A ${kind} belongs to a 2D graph; a 3D graph has surfaces (z = f(x, y)) and parameters.`;
+    : `A ${kind} belongs to a 2D graph; a 3D graph has surfaces (z = f(x, y)), solids and parameters.`;
 }
 
 export const SceneSchema = z
@@ -343,6 +381,8 @@ export type Dimension = z.infer<typeof DimensionSchema>;
 export type Box = z.infer<typeof BoxSchema>;
 export type Camera = z.infer<typeof CameraSchema>;
 export type SurfaceItem = z.infer<typeof SurfaceItemSchema>;
+export type SolidItem = z.infer<typeof SolidItemSchema>;
+export type SolidShape = z.infer<typeof SolidShapeSchema>;
 export type Paper = z.infer<typeof PaperSchema>;
 export type Domain = z.infer<typeof DomainSchema>;
 export type FunctionItem = z.infer<typeof FunctionItemSchema>;

@@ -24,12 +24,14 @@ import {
   newPoint,
   newPolar,
   newRegion,
+  newSolid,
   newSurface,
   newTangent,
   parseScene,
   patchFields,
   patchItem,
   removeItem,
+  solidProblems,
   sceneParams,
   type AnalysisOptions,
   type AnalysisPoint,
@@ -48,11 +50,12 @@ import {
   type PolarInput,
   type RegionInput,
   type Scene,
+  type SolidInput,
   type SurfaceInput,
   type TangentInput,
 } from "@bluegraph/core";
 
-export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, SurfaceInput, TangentInput } from "@bluegraph/core";
+export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, SolidInput, SurfaceInput, TangentInput } from "@bluegraph/core";
 
 /** The result of an edit: a one-line summary, or the problems that stopped it. */
 export type EditResult = { ok: true; message: string; id?: string } | { ok: false; errors: string[] };
@@ -79,6 +82,7 @@ const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x
 
 /** Problems with an item's expressions, one line each (empty when it compiles). `params` are the scene's parameters. */
 export function itemProblems(item: Item, params: Params = {}): string[] {
+  if (item.kind === "solid") return solidProblems(item);
   return itemErrors(item, params).map(({ field, source, error }) => {
     const unknown = /^Unknown name "(\w)"/.exec(error.message);
     const hint = unknown && !(unknown[1]! in params) ? " (add a parameter with that name first)" : "";
@@ -103,6 +107,7 @@ export function describeItem(item: Item): string {
   if (item.kind === "parameter") return `${item.id}: parameter ${item.name} = ${item.value} (from ${item.min} to ${item.max}, step ${item.step})`;
   const hidden = item.visible ? "" : ", hidden";
   if (item.kind === "surface") return `${item.id}: surface z = ${item.expr} (${item.color}${hidden})`;
+  if (item.kind === "solid") return `${item.id}: ${item.shape} at (${item.x}, ${item.y}, ${item.z}) (${item.color}${hidden})`;
   if (item.kind === "implicit") return `${item.id}: curve ${item.equation} (${item.color}${hidden})`;
   if (item.kind === "parametric") return `${item.id}: parametric curve x = ${item.x}, y = ${item.y} for ${item.tMin} ≤ t ≤ ${item.tMax} (${item.color}${hidden})`;
   if (item.kind === "polar") return `${item.id}: polar curve r = ${item.r} for ${item.tMin} ≤ theta ≤ ${item.tMax} (${item.color}${hidden})`;
@@ -211,6 +216,10 @@ export class GraphSession {
   addSurface(input: SurfaceInput): EditResult {
     if (input.expr === undefined || input.expr.trim() === "") return { ok: false, errors: ["Give z as an expression in x and y, for example x^2 - y^2."] };
     return this.#add(newSurface(this.#scene, input));
+  }
+
+  addSolid(input: SolidInput): EditResult {
+    return this.#add(newSolid(this.#scene, input));
   }
 
   addParameter(input: ParameterInput): EditResult {
