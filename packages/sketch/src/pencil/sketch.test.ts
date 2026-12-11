@@ -26,7 +26,7 @@ describe("sketchScene", () => {
     expect(reseeded.strokes).not.toEqual(base.strokes);
 
     // Recolouring "b" leaves the strokes of "a" (blue) exactly as they were.
-    const recoloured = sketchScene(scene({ items: [ITEMS[0]!, { ...ITEMS[1]!, color: "#2e8b57" }] }), SIZE);
+    const recoloured = sketchScene(scene({ items: [ITEMS[0]!, { id: "b", kind: "function", expr: "sin(x)", color: "#2e8b57" }] }), SIZE);
     const blue = (d: typeof base) => d.strokes.filter((s) => s.color === "#1f5fbf");
     expect(blue(base).length).toBeGreaterThan(0);
     expect(blue(recoloured)).toEqual(blue(base));

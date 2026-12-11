@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addItem, itemErrors, newFunction, newRegion, patchItem, removeItem, sameExpr, setRegionShape, updateItem } from "./edit.js";
 import { PENCIL_COLORS, nextItemId } from "./naming.js";
-import { createScene, parseScene, type Item, type Scene } from "./scene.js";
+import { createScene, parseScene, type FunctionItem, type Item, type Scene } from "./scene.js";
 
 function withFunctions(...exprs: string[]): Scene {
   return exprs.reduce((scene, expr) => addItem(scene, newFunction(scene, { expr })), createScene());
@@ -60,7 +60,7 @@ describe("scene edits", () => {
 
   it("names and colours new items", () => {
     const scene = withFunctions("x", "x^2");
-    expect(scene.items.map((i) => [i.id, i.color])).toEqual([
+    expect(scene.items.map((i) => [i.id, (i as FunctionItem).color])).toEqual([
       ["f1", PENCIL_COLORS[0]],
       ["f2", PENCIL_COLORS[1]],
     ]);

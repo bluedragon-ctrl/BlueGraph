@@ -7,7 +7,7 @@
  * `≤`, `≥`, `=<` and `=>` are accepted too. Errors point at the faulty part of
  * the original text.
  */
-import { compileFunction, type ExpressionError } from "./expression.js";
+import { compileFunction, type ExpressionError, type Params } from "./expression.js";
 
 /** One side of the region: y lies above (lower bound) or below (upper bound) the graph of `f`. */
 export interface InequalityBound {
@@ -38,7 +38,7 @@ interface Relation {
 const EXAMPLE = "for example y > 2x + 1";
 
 /** Parses an inequality in y. Never throws. */
-export function parseInequality(source: string): InequalityResult {
+export function parseInequality(source: string, params: Params = {}): InequalityResult {
   const fail = (message: string, start: number, end: number): InequalityResult => ({ ok: false, error: { message, start, end } });
   if (source.trim() === "") return fail(`Type an inequality, ${EXAMPLE}.`, 0, 0);
 
@@ -82,7 +82,7 @@ export function parseInequality(source: string): InequalityResult {
 
   const compileSide = (i: number): { ok: true; f: (x: number) => number } | { ok: false; error: ExpressionError } => {
     const side = sides[i]!;
-    const result = compileFunction(side.text);
+    const result = compileFunction(side.text, params);
     if (result.ok) return result;
     const { message, start, end } = result.error;
     const yMisplaced = message.startsWith("Use x here");

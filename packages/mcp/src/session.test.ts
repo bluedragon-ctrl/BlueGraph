@@ -1,6 +1,6 @@
 import { PENCIL_COLORS } from "@bluegraph/core";
 import { describe, expect, it, vi } from "vitest";
-import { GraphSession, sceneProblems } from "./session.js";
+import { GraphSession, describeAnalysis, sceneProblems } from "./session.js";
 
 function errorsOf(result: ReturnType<GraphSession["addFunction"]>): string[] {
   if (result.ok) throw new Error("expected the edit to fail");
@@ -136,5 +136,51 @@ describe("GraphSession", () => {
     stop();
     s.removeItem("f1");
     expect(listener).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("parameters and annotations", () => {
+  it("adds a parameter, uses it and updates its value", () => {
+    const s = new GraphSession();
+    expect(s.addFunction({ expr: "a*x" })).toMatchObject({ ok: false });
+    expect(s.addParameter({ value: 2 })).toMatchObject({ ok: true, id: "a" });
+    expect(s.addFunction({ expr: "a*x" })).toMatchObject({ ok: true });
+    expect(s.updateItem("a", { value: 3 })).toMatchObject({ ok: true });
+    expect(s.updateItem("a", { value: 50 })).toMatchObject({ ok: false });
+    expect(s.scene.items[0]).toMatchObject({ kind: "parameter", value: 3 });
+  });
+
+  it("does not let a used parameter be removed or renamed", () => {
+    const s = new GraphSession();
+    s.addParameter({});
+    s.addFunction({ expr: "a*x" });
+    expect(s.removeItem("a")).toMatchObject({ ok: false });
+    expect(s.updateItem("a", { name: "b" })).toMatchObject({ ok: false });
+    s.removeItem("f1");
+    expect(s.removeItem("a")).toMatchObject({ ok: true });
+  });
+
+  it("adds points, labels and tangents and checks them", () => {
+    const s = new GraphSession();
+    s.addFunction({ expr: "x^2" });
+    expect(s.addPoint({ x: 1, y: 1, label: "A" })).toMatchObject({ ok: true, id: "pt1" });
+    expect(s.addPoint({ x: 1 })).toMatchObject({ ok: false });
+    expect(s.addPoint({ x: "q", y: 1 })).toMatchObject({ ok: false });
+    expect(s.addLabel({ text: "hello", x: 1, y: 2 })).toMatchObject({ ok: true, id: "l1" });
+    expect(s.addLabel({})).toMatchObject({ ok: false });
+    expect(s.addTangent({ at: 2 })).toMatchObject({ ok: true, id: "t1" });
+    expect(s.updateItem("t1", { at: "3" })).toMatchObject({ ok: true });
+    expect(s.updateItem("pt1", { label: null })).toMatchObject({ ok: true });
+    expect(s.updateItem("pt1", { expr: "x" })).toMatchObject({ ok: false });
+  });
+
+  it("describes the analysis", () => {
+    const s = new GraphSession();
+    s.addFunction({ expr: "x^2 - 4" });
+    s.addFunction({ expr: "x" });
+    const text = describeAnalysis(s.scene);
+    expect(text).toContain("zeros (crossing the x-axis): (-2, 0), (2, 0)");
+    expect(text).toContain("local minima: (0, -4)");
+    expect(text).toContain("f1 and f2 meet at");
   });
 });

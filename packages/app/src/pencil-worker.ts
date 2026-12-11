@@ -32,9 +32,16 @@ async function run(job: PencilJob): Promise<void> {
     const drawing = sketchScene(job.scene, { width: job.width, height: job.height, pixelRatio: job.pixelRatio });
     const canvas = new OffscreenCanvas(drawing.width, drawing.height);
     const ctx = canvas.getContext("2d") as unknown as Context2DLike;
+    let lastFrame = 0;
     for (const _ of pencilSteps(ctx, drawing, renderer, factory)) {
       await yieldToEvents();
       if (job.cancelled) return reply({ id: job.id, status: "cancelled" });
+      // "Being drawn": show the picture so far, at most about 12 times a second.
+      if (job.purpose === "draw" && performance.now() - lastFrame > 80) {
+        const bitmap = await createImageBitmap(canvas);
+        lastFrame = performance.now();
+        reply({ id: job.id, status: "progress", bitmap }, [bitmap]);
+      }
     }
     if (job.purpose === "export") {
       reply({ id: job.id, status: "done", png: await canvas.convertToBlob({ type: "image/png" }) });

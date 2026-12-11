@@ -6,6 +6,10 @@ describe("stroke font", () => {
     for (const ch of "0123456789-.+exy") expect(GLYPHS[ch], ch).toBeDefined();
   });
 
+  it("covers letters and the signs labels use", () => {
+    for (const ch of "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ ()=,:'/^<>*π") expect(GLYPHS[ch], ch).toBeDefined();
+  });
+
   it("keeps digits inside their em box", () => {
     for (const ch of "0123456789") {
       for (const s of GLYPHS[ch]!.strokes) {

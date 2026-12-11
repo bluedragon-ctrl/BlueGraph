@@ -7,7 +7,7 @@
  * A list only edits the scene through the store and redraws from the store's
  * scene, so changes made elsewhere (later: by Claude) show up too.
  */
-import { addItem, removeItem, updateItem, type Item, type ItemPatch, type Scene } from "@bluegraph/core";
+import { addItem, removeItem, updateItem, type DrawnItem, type ItemPatch, type Scene } from "@bluegraph/core";
 import type { SceneStore } from "./store.js";
 
 /** The kind-specific part of a row. */
@@ -18,7 +18,7 @@ export interface RowBody {
   focus: HTMLElement;
 }
 
-export interface ItemListSpec<T extends Item, B extends RowBody> {
+export interface ItemListSpec<T extends DrawnItem, B extends RowBody> {
   /** Class of the section and its accessible name. */
   sectionClass: string;
   label: string;
@@ -34,8 +34,8 @@ export interface ItemListSpec<T extends Item, B extends RowBody> {
   create(scene: Scene): T;
   /** Builds the body of a row; `edit` applies a patch to its item. */
   build(doc: Document, id: string, edit: (patch: ItemPatch) => void): B;
-  /** Shows `item` (number `n` in the list) in the body; `li` is the whole row. */
-  update(body: B, item: T, n: number, li: HTMLLIElement): void;
+  /** Shows `item` (number `n` in the list) in the body; `li` is the whole row, `scene` the scene it is in (its parameters may be used). */
+  update(body: B, item: T, n: number, li: HTMLLIElement, scene: Scene): void;
 }
 
 interface Row<B> {
@@ -47,7 +47,7 @@ interface Row<B> {
 }
 
 /** Builds the list into `container` and keeps it in sync with `store`. Returns a function that detaches it. */
-export function mountItemList<T extends Item, B extends RowBody>(container: HTMLElement, store: SceneStore, spec: ItemListSpec<T, B>): () => void {
+export function mountItemList<T extends DrawnItem, B extends RowBody>(container: HTMLElement, store: SceneStore, spec: ItemListSpec<T, B>): () => void {
   const doc = container.ownerDocument;
   const section = el(doc, "section", spec.sectionClass);
   section.setAttribute("aria-label", spec.label);
@@ -96,7 +96,7 @@ export function mountItemList<T extends Item, B extends RowBody>(container: HTML
     return { li, visible, color, remove, body };
   }
 
-  function updateRow(row: Row<B>, item: T, n: number): void {
+  function updateRow(row: Row<B>, item: T, n: number, scene: Scene): void {
     row.li.style.setProperty("--fn-color", item.color);
     row.li.classList.toggle("is-hidden", !item.visible);
     row.visible.checked = item.visible;
@@ -104,7 +104,7 @@ export function mountItemList<T extends Item, B extends RowBody>(container: HTML
     if (row.color.value.toLowerCase() !== item.color.toLowerCase()) row.color.value = item.color;
     row.color.setAttribute("aria-label", `Colour of ${spec.noun} ${n}`);
     row.remove.setAttribute("aria-label", `Remove ${spec.noun} ${n}`);
-    spec.update(row.body, item, n, row.li);
+    spec.update(row.body, item, n, row.li, scene);
   }
 
   function render(scene: Scene): void {
@@ -122,7 +122,7 @@ export function mountItemList<T extends Item, B extends RowBody>(container: HTML
         row = createRow(item.id);
         rows.set(item.id, row);
       }
-      updateRow(row, item, index + 1);
+      updateRow(row, item, index + 1, scene);
       // Keep the DOM order equal to the scene order (moves only what is out of place).
       if (list.children[index] !== row.li) list.insertBefore(row.li, list.children[index] ?? null);
     });

@@ -348,14 +348,32 @@ export function compileExpression(source: string, options: CompileOptions = {}):
   return { ok: true, expression: { source, variables, evaluate: run } };
 }
 
+/** Values of the scene's parameters by name (`a`, `b`, …), which expressions may use next to x. */
+export type Params = Readonly<Record<string, number>>;
+
+/** Names a parameter may have: one letter, but not x, y (axes) or e (Euler's number). */
+export function isParameterName(name: string): boolean {
+  return /^[A-Za-z]$/.test(name) && !["x", "y", "e"].includes(name);
+}
+
+/** Why `name` cannot be a parameter's name, or null if it can. */
+export function parameterNameProblem(name: string): string | null {
+  if (isParameterName(name)) return null;
+  if (name === "x" || name === "y") return `"${name}" is an axis; choose another letter.`;
+  if (name === "e") return `"e" is Euler's number; choose another letter.`;
+  return "A parameter is named with one letter, such as a, b or k.";
+}
+
 /**
- * Compiles a function of x. Returns the function `x => y` (NaN or ±Infinity
- * where undefined) or the error.
+ * Compiles a function of x that may also use the parameters in `params` (their
+ * values are read when the function is compiled). Returns the function
+ * `x => y` (NaN or ±Infinity where undefined) or the error.
  */
-export function compileFunction(source: string): { ok: true; f: (x: number) => number } | { ok: false; error: ExpressionError } {
-  const result = compileExpression(source, { variables: ["x"] });
+export function compileFunction(source: string, params: Params = {}): { ok: true; f: (x: number) => number } | { ok: false; error: ExpressionError } {
+  const names = Object.keys(params).filter((n) => n !== "x");
+  const result = compileExpression(source, { variables: ["x", ...names] });
   if (!result.ok) return result;
-  const values = [0];
+  const values = [0, ...names.map((n) => params[n]!)];
   const { evaluate } = result.expression;
   return {
     ok: true,
@@ -364,4 +382,12 @@ export function compileFunction(source: string): { ok: true; f: (x: number) => n
       return evaluate(values);
     },
   };
+}
+
+/** Compiles an expression without x, such as `pi/2` or `2a + 1` with a parameter a, and returns its value. */
+export function evaluateConstant(source: string, params: Params = {}): { ok: true; value: number } | { ok: false; error: ExpressionError } {
+  const names = Object.keys(params).filter((n) => n !== "x");
+  const result = compileExpression(source, { variables: names });
+  if (!result.ok) return result;
+  return { ok: true, value: result.expression.evaluate(names.map((n) => params[n]!)) };
 }

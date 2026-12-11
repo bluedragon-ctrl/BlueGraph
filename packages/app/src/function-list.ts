@@ -5,7 +5,7 @@
  * The list itself comes from item-list.ts.
  */
 import { newFunction, type FunctionItem, type Item } from "@bluegraph/core";
-import { fillErrorLine, firstError } from "./error-line.js";
+import { fillErrorLine, firstError, parameterKey } from "./error-line.js";
 import { el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
 import type { SceneStore } from "./store.js";
 
@@ -35,12 +35,13 @@ export function mountFunctionList(container: HTMLElement, store: SceneStore, opt
       // `checked`: the expression the error line was computed for.
       return { main, focus: expr, expr, error, checked: null as string | null };
     },
-    update(body, item, n, li) {
+    update(body, item, n, li, scene) {
       if (body.expr.value !== item.expr) body.expr.value = item.expr;
       body.expr.setAttribute("aria-label", `Function ${n}`);
-      if (body.checked === item.expr) return;
-      body.checked = item.expr;
-      const problem = firstError(item);
+      const key = `${item.expr}\n${parameterKey(scene)}`;
+      if (body.checked === key) return;
+      body.checked = key;
+      const problem = firstError(item, scene);
       li.classList.toggle("has-error", problem !== null);
       body.expr.setAttribute("aria-invalid", String(problem !== null));
       fillErrorLine(body.error, item.expr, problem?.error ?? null);

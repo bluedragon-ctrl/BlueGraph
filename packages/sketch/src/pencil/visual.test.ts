@@ -54,6 +54,23 @@ const CASES: Case[] = [
       ],
     },
   },
+  // Annotations: a parameter, a tangent, a point with a label and handwriting.
+  {
+    name: "pencil-annotations",
+    width: 360,
+    height: 240,
+    scene: {
+      view: { xMin: -3, xMax: 3, yMin: -2, yMax: 6 },
+      neatness: 0.7,
+      items: [
+        { id: "a", kind: "parameter", name: "a", value: 1.5 },
+        { id: "f1", kind: "function", expr: "a*x^2 - 1", color: "#1f5fbf" },
+        { id: "t1", kind: "tangent", f: "a*x^2 - 1", at: "1", color: "#c0392b" },
+        { id: "pt1", kind: "point", x: "1", y: "a - 1", label: "P", color: "#2e8b57" },
+        { id: "l1", kind: "label", x: -2.8, y: 5.2, text: "y = ax^2 - 1", color: "#38383c" },
+      ],
+    },
+  },
   // Shading: hatching under a curve from x = 1 to 4.
   {
     name: "pencil-hatch",

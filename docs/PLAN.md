@@ -68,7 +68,7 @@ gives the same picture, in the browser and in Node.
 - `analyze` – zeros, extrema, intersections, so Claude can explain them.
 - `export` – PNG / scene JSON to a file.
 
-Step 8 implements `new_graph`, `set_view`, `add_function`, `add_region`,
+Step 10 adds `add_parameter`, `add_point`, `add_label`, `add_tangent` and `analyze`. Step 8 implements `new_graph`, `set_view`, `add_function`, `add_region`,
 `update_item`, `remove_item`, `set_scene`, `get_graph` and `export`; the other
 tools come with the items they add (steps 10–16). Edits are checked before they
 are kept: a rejected edit changes nothing and explains why, so Claude can
@@ -124,7 +124,8 @@ axes have the same scale.
 
 ### Teaching features
 
-- [ ] **10. Parameters and annotations** – sliders for parameters (`a·x^2 + b`), play/animate a parameter, points, labels (handwritten font), tangent at a point, `analyze` (zeros, extrema, intersections) in UI and MCP; "being drawn" animation.
+- [x] **10. Parameters and annotations** – sliders for parameters (`a·x^2 + b`), play/animate a parameter, points, labels (handwritten font), tangent at a point, `analyze` (zeros, extrema, intersections) in UI and MCP; "being drawn" animation.
+  Done as: `parameter` items (one-letter names, usable in every expression; slider with play in the app), `point`, `label` and `tangent` items, `analyze` (`packages/core/src/analysis.ts`, "Analyze graphs" panel, MCP tool), a letters-and-signs stroke font for labels, and "Watch it being drawn" (the worker sends the picture as it is painted).
 - [ ] **11. More curve types** – implicit (`x^2 + y^2 = 25`, marching squares), parametric, polar.
 
 ### 3D

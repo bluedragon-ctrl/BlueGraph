@@ -11,24 +11,38 @@
  */
 import {
   addItem,
+  analyzeScene,
   createScene,
+  formatValue,
   itemErrors,
   newFunction,
+  newLabel,
+  newParameter,
+  newPoint,
   newRegion,
+  newTangent,
   parseScene,
   patchFields,
   patchItem,
   removeItem,
+  sceneParams,
+  type AnalysisOptions,
+  type AnalysisPoint,
   type ExpressionError,
   type FunctionInput,
   type Item,
   type ItemPatch,
+  type LabelInput,
   type Paper,
+  type ParameterInput,
+  type Params,
+  type PointInput,
   type RegionInput,
   type Scene,
+  type TangentInput,
 } from "@bluegraph/core";
 
-export type { FunctionInput, ItemPatch, RegionInput } from "@bluegraph/core";
+export type { FunctionInput, ItemPatch, LabelInput, ParameterInput, PointInput, RegionInput, TangentInput } from "@bluegraph/core";
 
 /** The result of an edit: a one-line summary, or the problems that stopped it. */
 export type EditResult = { ok: true; message: string; id?: string } | { ok: false; errors: string[] };
@@ -44,16 +58,21 @@ export interface ViewPatch {
   neatness?: number;
 }
 
-const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality" } as const;
+const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x: "x", y: "y", at: "at" } as const;
 
-/** Problems with an item's expressions, one line each (empty when it compiles). */
-export function itemProblems(item: Item): string[] {
-  return itemErrors(item).map(({ field, source, error }) => `${item.id}: ${LABELS[field]} "${source}": ${describeError(source, error)}`);
+/** Problems with an item's expressions, one line each (empty when it compiles). `params` are the scene's parameters. */
+export function itemProblems(item: Item, params: Params = {}): string[] {
+  return itemErrors(item, params).map(({ field, source, error }) => {
+    const unknown = /^Unknown name "(\w)"/.exec(error.message);
+    const hint = unknown && !(unknown[1]! in params) ? " (add a parameter with that name first)" : "";
+    return `${item.id}: ${LABELS[field]} "${source}": ${describeError(source, error)}${hint}`;
+  });
 }
 
 /** Problems with the expressions of all visible items. */
 export function sceneProblems(scene: Scene): string[] {
-  return scene.items.filter((i) => i.visible).flatMap(itemProblems);
+  const params = sceneParams(scene);
+  return scene.items.filter((i) => i.kind === "parameter" || i.visible).flatMap((i) => itemProblems(i, params));
 }
 
 /** The error message, with the part of the text it points at. */
@@ -64,11 +83,33 @@ function describeError(source: string, error: ExpressionError): string {
 
 /** A short description of an item, for tool results. */
 export function describeItem(item: Item): string {
+  if (item.kind === "parameter") return `${item.id}: parameter ${item.name} = ${item.value} (from ${item.min} to ${item.max}, step ${item.step})`;
   const hidden = item.visible ? "" : ", hidden";
+  if (item.kind === "point") return `${item.id}: point (${item.x}, ${item.y})${item.label ? ` labelled "${item.label}"` : ""} (${item.color}${hidden})`;
+  if (item.kind === "label") return `${item.id}: label "${item.text}" at (${item.x}, ${item.y}) (${item.color}${hidden})`;
+  if (item.kind === "tangent") return `${item.id}: tangent of y = ${item.f} at x = ${item.at} (${item.color}${hidden})`;
   const domain = item.domain ? `, for ${item.domain.min ?? "-∞"} ≤ x ≤ ${item.domain.max ?? "∞"}` : "";
   if (item.kind === "function") return `${item.id}: y = ${item.expr} (${item.color}${domain}${hidden})`;
   const what = item.shape === "between" ? `between y = ${item.f} and y = ${item.g}` : item.inequality;
   return `${item.id}: region ${what} (${item.style}, tone ${item.tone}, ${item.color}${domain}${hidden})`;
+}
+
+/** The analysis of the visible functions as text: zeros, extrema, y-intercepts and intersections. */
+export function describeAnalysis(scene: Scene, options: AnalysisOptions = {}): string {
+  const analysis = analyzeScene(scene, options);
+  const xMin = options.xMin ?? scene.view.xMin;
+  const xMax = options.xMax ?? scene.view.xMax;
+  const pt = (p: AnalysisPoint) => `(${formatValue(p.x)}, ${formatValue(p.y)})`;
+  const list = (name: string, points: AnalysisPoint[]) => (points.length > 0 ? [`  ${name}: ${points.map(pt).join(", ")}`] : []);
+  const lines = [`For x from ${formatValue(xMin)} to ${formatValue(xMax)}:`];
+  for (const f of analysis.functions) {
+    const found = [...list("zeros (crossing the x-axis)", f.zeros), ...list("local maxima", f.maxima), ...list("local minima", f.minima), ...(f.yIntercept ? list("y-intercept", [f.yIntercept]) : [])];
+    lines.push(`${f.id}: y = ${f.expr}`, ...(found.length > 0 ? found : ["  nothing found in this range"]));
+  }
+  for (const i of analysis.intersections) lines.push(`${i.a} and ${i.b} meet at ${i.points.map(pt).join(", ")}`);
+  if (analysis.functions.length === 0) lines.push("There are no functions to analyse.");
+  else if (analysis.functions.length > 1 && analysis.intersections.length === 0) lines.push("No two graphs meet in this range.");
+  return lines.join("\n");
 }
 
 export type SceneListener = (scene: Scene) => void;
@@ -127,9 +168,30 @@ export class GraphSession {
     return this.#add(newRegion(this.#scene, input));
   }
 
+  addParameter(input: ParameterInput): EditResult {
+    return this.#add(newParameter(this.#scene, input));
+  }
+
+  addPoint(input: PointInput): EditResult {
+    if (input.x === undefined || input.y === undefined) return { ok: false, errors: ["Give x and y, as numbers or expressions in the parameters (for example x = 1, y = \"a + 2\")."] };
+    return this.#add(newPoint(this.#scene, input));
+  }
+
+  addLabel(input: LabelInput): EditResult {
+    if (input.text === undefined || input.text.trim() === "") return { ok: false, errors: ["Give the text of the label."] };
+    return this.#add(newLabel(this.#scene, input));
+  }
+
+  addTangent(input: TangentInput): EditResult {
+    if (input.f === undefined && !this.#scene.items.some((i) => i.kind === "function" && i.expr.trim() !== "")) {
+      return { ok: false, errors: ["Give f, the graph to touch, as an expression such as x^2."] };
+    }
+    return this.#add(newTangent(this.#scene, input));
+  }
+
   #add(item: Item): EditResult {
     if (this.#has(item.id)) return { ok: false, errors: [`An item with id "${item.id}" already exists.`] };
-    const problems = itemProblems(item);
+    const problems = itemProblems(item, sceneParams(this.#scene));
     if (problems.length > 0) return { ok: false, errors: problems };
     return this.#commit(addItem(this.#scene, item), `Added ${describeItem(item)}.`, item.id);
   }
@@ -148,15 +210,21 @@ export class GraphSession {
       return { ok: false, errors: [`${id} is an inequality region; give f as well to turn it into the region between f and g.`] };
     }
     const updated = patchItem(item, patch);
-    const problems = itemProblems(updated);
-    if (problems.length > 0) return { ok: false, errors: problems };
     const items = this.#scene.items.map((i) => (i.id === id ? updated : i));
-    return this.#commit({ ...this.#scene, items }, `Updated ${describeItem(updated)}.`, id);
+    const next = { ...this.#scene, items };
+    // Changing a parameter's name must not leave other items unreadable; any other item must itself be readable.
+    const problems = updated.kind === "parameter" ? newProblems(this.#scene, next) : itemProblems(updated, sceneParams(next));
+    if (problems.length > 0) return { ok: false, errors: problems };
+    return this.#commit(next, `Updated ${describeItem(updated)}.`, id);
   }
 
   removeItem(id: string): EditResult {
     if (!this.#has(id)) return { ok: false, errors: [this.#unknownId(id)] };
-    return this.#commit(removeItem(this.#scene, id), `Removed ${id}.`, id);
+    const next = removeItem(this.#scene, id);
+    // Removing a parameter that expressions use would break them.
+    const problems = newProblems(this.#scene, next);
+    if (problems.length > 0) return { ok: false, errors: problems.map((p) => `${p} Remove or change those items first.`) };
+    return this.#commit(next, `Removed ${id}.`, id);
   }
 
   /** Replaces the whole scene (defaults are filled in). */
@@ -172,6 +240,12 @@ export class GraphSession {
     const ids = this.#scene.items.map((i) => i.id);
     return `No item with id "${id}". ${ids.length > 0 ? `Items: ${ids.join(", ")}.` : "The graph is empty."}`;
   }
+}
+
+/** Problems of `after` that `before` did not have. */
+function newProblems(before: Scene, after: Scene): string[] {
+  const old = new Set(sceneProblems(before));
+  return sceneProblems(after).filter((p) => !old.has(p));
 }
 
 function describeView(v: { xMin: number; xMax: number; yMin: number; yMax: number }): string {

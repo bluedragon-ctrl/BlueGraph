@@ -516,3 +516,182 @@ select {
 .fn-expr:focus-visible {
   outline: none;
 }
+
+.graph-pencil.is-replaying {
+  transition: none;
+}
+
+/* --- parameters --- */
+
+.pm-list,
+.an-list,
+.an-found {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pm {
+  padding: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--accent);
+  border-radius: var(--radius);
+}
+
+.pm-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pm-name {
+  width: 34px;
+  height: 34px;
+  text-align: center;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 16px;
+  font-style: italic;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.pm-name[aria-invalid="true"],
+.pm-range-input[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.pm-slider {
+  flex: 1;
+  min-width: 0;
+  accent-color: var(--accent);
+}
+
+.pm-value {
+  min-width: 3.2em;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.pm-play {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.pm-play[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fff;
+}
+
+.pm-range {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.pm-range-input {
+  width: 58px;
+}
+
+.pm-error {
+  margin: 4px 0 0;
+}
+
+.pm-add:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* --- points, tangents, labels --- */
+
+.an-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.an-main > .fn-error {
+  margin: 0;
+}
+
+.an-text {
+  height: 34px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font-family: inherit;
+}
+
+.an-at {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.an-coord {
+  width: 64px;
+}
+
+/* --- analysis --- */
+
+.analysis {
+  margin: 8px 0;
+}
+
+.analysis summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.an-results {
+  margin-top: 8px;
+}
+
+.an-heading {
+  margin-top: 4px;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.an-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.an-mark,
+.look-replay {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.look-replay {
+  height: 36px;
+  margin-top: 6px;
+}
+
+.an-none {
+  margin: 0;
+  color: var(--muted);
+}

@@ -7,11 +7,24 @@
  * typing, while the MCP server checks with `itemErrors` before it keeps an
  * edit.
  */
-import { compileFunction, type ExpressionError } from "./expression.js";
+import { compileFunction, evaluateConstant, type ExpressionError, type Params } from "./expression.js";
 import { parseInequality } from "./inequality.js";
-import { nextColor, nextItemId } from "./naming.js";
+import { nextColor, nextItemId, nextParameterName } from "./naming.js";
 import type { RegionField } from "./region.js";
-import { REGION_DEFAULTS, type Domain, type FunctionItem, type Item, type RegionItem, type Scene, type ShadingStyle } from "./scene.js";
+import {
+  PARAMETER_DEFAULTS,
+  REGION_DEFAULTS,
+  type Domain,
+  type FunctionItem,
+  type Item,
+  type LabelItem,
+  type ParameterItem,
+  type PointItem,
+  type RegionItem,
+  type Scene,
+  type ShadingStyle,
+  type TangentItem,
+} from "./scene.js";
 
 /** The editable fields of an item; `domain: null` removes the x-range. */
 export interface ItemPatch {
@@ -25,14 +38,46 @@ export interface ItemPatch {
   tone?: number;
   angle?: number;
   domain?: Domain | null;
+  /** Parameter: its one-letter name, value and slider range. */
+  name?: string;
+  value?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  /** Point: coordinate expressions. Label: numbers. */
+  x?: string | number;
+  y?: string | number;
+  /** Point: text next to it (`null` removes it). */
+  label?: string | null;
+  /** Label: its text. */
+  text?: string;
+  /** Tangent: the x of the point of tangency, as an expression. */
+  at?: string;
 }
 
 const FUNCTION_FIELDS = ["expr", "color", "visible", "domain"] as const;
 const REGION_FIELDS = ["f", "g", "inequality", "color", "visible", "style", "tone", "angle", "domain"] as const;
+const PARAMETER_FIELDS = ["name", "value", "min", "max", "step"] as const;
+const POINT_FIELDS = ["x", "y", "label", "color", "visible"] as const;
+const LABEL_FIELDS = ["x", "y", "text", "color", "visible"] as const;
+const TANGENT_FIELDS = ["f", "at", "color", "visible"] as const;
 
 /** The patch fields an item takes. A region takes f, g and inequality whatever its shape (see `patchItem`). */
 export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
-  return item.kind === "function" ? FUNCTION_FIELDS : REGION_FIELDS;
+  switch (item.kind) {
+    case "function":
+      return FUNCTION_FIELDS;
+    case "region":
+      return REGION_FIELDS;
+    case "parameter":
+      return PARAMETER_FIELDS;
+    case "point":
+      return POINT_FIELDS;
+    case "label":
+      return LABEL_FIELDS;
+    case "tangent":
+      return TANGENT_FIELDS;
+  }
 }
 
 export interface FunctionInput {
@@ -87,8 +132,103 @@ export function newRegion(scene: Scene, input: RegionInput = {}): RegionItem {
   const last = [...scene.items].reverse().find((i): i is FunctionItem => i.kind === "function" && i.expr.trim() !== "");
   const f = input.f ?? last?.expr ?? "";
   const g = input.g ?? "0";
-  const source = scene.items.find((i) => i.kind === "function" && i.expr.trim() !== "" && (sameExpr(f, i.expr) || sameExpr(g, i.expr)));
+  const source = scene.items.find((i): i is FunctionItem => i.kind === "function" && i.expr.trim() !== "" && (sameExpr(f, i.expr) || sameExpr(g, i.expr)));
   return { ...common, color: input.color ?? source?.color ?? nextColor(scene), shape: "between", f, g };
+}
+
+export interface ParameterInput {
+  /** One letter; default: the next free one (a, b, c, …). */
+  name?: string;
+  /** The item id; default: the name. */
+  id?: string;
+  value?: number;
+  min?: number;
+  max?: number;
+  step?: number;
+}
+
+/** A new parameter item (a slider); its id is its name unless given. */
+export function newParameter(scene: Scene, input: ParameterInput = {}): ParameterItem {
+  const name = input.name ?? nextParameterName(scene) ?? "a";
+  const min = input.min ?? PARAMETER_DEFAULTS.min;
+  const max = input.max ?? PARAMETER_DEFAULTS.max;
+  const taken = scene.items.some((i) => i.id === name);
+  const value = input.value ?? Math.min(max, Math.max(min, PARAMETER_DEFAULTS.value));
+  return {
+    id: input.id ?? (taken ? nextItemId(scene, "p") : name),
+    kind: "parameter",
+    name,
+    value,
+    min,
+    max,
+    step: input.step ?? PARAMETER_DEFAULTS.step,
+  };
+}
+
+export interface PointInput {
+  x?: string | number;
+  y?: string | number;
+  label?: string;
+  id?: string;
+  color?: string;
+}
+
+/** A new point item. */
+export function newPoint(scene: Scene, input: PointInput = {}): PointItem {
+  return {
+    id: input.id ?? nextItemId(scene, "pt"),
+    kind: "point",
+    x: String(input.x ?? "0"),
+    y: String(input.y ?? "0"),
+    ...(input.label !== undefined && input.label !== "" ? { label: input.label } : {}),
+    color: input.color ?? nextColor(scene),
+    visible: true,
+  };
+}
+
+export interface LabelInput {
+  x?: number;
+  y?: number;
+  text?: string;
+  id?: string;
+  color?: string;
+}
+
+/** A new label item, in graphite unless given a colour. */
+export function newLabel(scene: Scene, input: LabelInput = {}): LabelItem {
+  const { view } = scene;
+  return {
+    id: input.id ?? nextItemId(scene, "l"),
+    kind: "label",
+    x: input.x ?? (view.xMin + view.xMax) / 2,
+    y: input.y ?? (view.yMin + view.yMax) / 2,
+    text: input.text ?? "",
+    color: input.color ?? "#38383c",
+    visible: true,
+  };
+}
+
+export interface TangentInput {
+  /** The graph, as an expression in x; default: the last function. */
+  f?: string;
+  /** x of the point of tangency, as an expression (default 0). */
+  at?: string | number;
+  id?: string;
+  /** Default: the next unused pencil, so the tangent stands out from its graph. */
+  color?: string;
+}
+
+/** A new tangent item. */
+export function newTangent(scene: Scene, input: TangentInput = {}): TangentItem {
+  const last = [...scene.items].reverse().find((i): i is FunctionItem => i.kind === "function" && i.expr.trim() !== "");
+  return {
+    id: input.id ?? nextItemId(scene, "t"),
+    kind: "tangent",
+    f: input.f ?? last?.expr ?? "",
+    at: String(input.at ?? "0"),
+    color: input.color ?? nextColor(scene),
+    visible: true,
+  };
 }
 
 /** Same expression text, ignoring spaces and a leading `y =`: `x^2` matches `y = x ^ 2`. */
@@ -128,7 +268,7 @@ export function updateItem(scene: Scene, id: string, patch: ItemPatch): Scene {
  */
 export function patchItem(item: Item, patch: ItemPatch): Item {
   const next: Record<string, unknown> = { ...item };
-  let fields: readonly string[] = FUNCTION_FIELDS;
+  let fields: readonly string[] = patchFields(item);
   if (item.kind === "region") {
     let shape = item.shape;
     if (shape === "between" && patch.inequality !== undefined) {
@@ -146,8 +286,16 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
   for (const key of fields) {
     const value = patch[key as keyof ItemPatch];
     if (value === undefined) continue;
-    if (key === "domain" && value === null) delete next.domain;
-    else next[key] = key === "domain" ? { ...(value as Domain) } : value;
+    if (value === null && (key === "domain" || key === "label")) delete next[key];
+    else if (key === "domain") next.domain = { ...(value as Domain) };
+    else if ((key === "x" || key === "y") && item.kind === "point") next[key] = String(value);
+    else if ((key === "x" || key === "y") && item.kind === "label") next[key] = typeof value === "string" ? Number(value) : value;
+    else next[key] = value;
+  }
+  if (item.kind === "parameter" && patch.value === undefined) {
+    // Narrowing the slider's range pulls the value in.
+    const { min, max, value } = next as { min: number; max: number; value: number };
+    if (min < max) next.value = Math.min(max, Math.max(min, value));
   }
   return JSON.stringify(next) === JSON.stringify(item) ? item : (next as Item);
 }
@@ -172,7 +320,7 @@ export function setRegionShape(scene: Scene, id: string, shape: RegionItem["shap
 }
 
 /** A text field of an item that holds an expression. */
-export type ItemField = "expr" | RegionField;
+export type ItemField = "expr" | RegionField | "x" | "y" | "at";
 
 /** An expression of an item that cannot be read. */
 export interface FieldError {
@@ -182,12 +330,33 @@ export interface FieldError {
   error: ExpressionError;
 }
 
-/** The expressions of `item` that cannot be read, in field order. An empty text counts as an error. */
-export function itemErrors(item: Item): FieldError[] {
-  const fields: [ItemField, string][] =
-    item.kind === "function" ? [["expr", item.expr]] : item.shape === "between" ? [["f", item.f], ["g", item.g]] : [["inequality", item.inequality]];
+/**
+ * The expressions of `item` that cannot be read, in field order. An empty text
+ * counts as an error. `params` are the scene's parameters (see `sceneParams`):
+ * an expression may use their names.
+ */
+export function itemErrors(item: Item, params: Params = {}): FieldError[] {
+  const fields: [ItemField, string][] = (() => {
+    switch (item.kind) {
+      case "function":
+        return [["expr", item.expr]];
+      case "region":
+        return item.shape === "between" ? [["f", item.f], ["g", item.g]] : [["inequality", item.inequality]];
+      case "point":
+        return [["x", item.x], ["y", item.y]];
+      case "tangent":
+        return [["f", item.f], ["at", item.at]];
+      default:
+        return [];
+    }
+  })();
   return fields.flatMap(([field, source]) => {
-    const r = field === "inequality" ? parseInequality(source) : compileFunction(source);
+    const r =
+      field === "inequality"
+        ? parseInequality(source, params)
+        : field === "x" || field === "y" || field === "at"
+          ? evaluateConstant(source, params)
+          : compileFunction(source, params);
     return r.ok ? [] : [{ field, source, error: r.error }];
   });
 }

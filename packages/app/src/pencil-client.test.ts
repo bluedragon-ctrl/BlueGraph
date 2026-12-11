@@ -37,6 +37,22 @@ describe("pencil client", () => {
     await expect(a).resolves.toBeNull();
   });
 
+  it("hands progress pictures to the caller of a draw request", async () => {
+    const { worker, answer } = fakeWorker();
+    const client = createPencilClient(worker);
+    const seen: unknown[] = [];
+    const a = client.render(createScene(), size, "draw", (b) => seen.push(b));
+    const frame = { close: vi.fn() } as unknown as ImageBitmap;
+    answer({ id: 1, status: "progress", bitmap: frame });
+    expect(seen).toEqual([frame]);
+    // Without a listener the bitmap is closed; unknown ids too.
+    const lone = { close: vi.fn() } as unknown as ImageBitmap;
+    answer({ id: 9, status: "progress", bitmap: lone });
+    expect(lone.close).toHaveBeenCalled();
+    answer({ id: 1, status: "cancelled" });
+    await expect(a).resolves.toBeNull();
+  });
+
   it("rejects failed requests and all pending ones when the worker breaks", async () => {
     const { worker, answer, fail } = fakeWorker();
     const client = createPencilClient(worker);

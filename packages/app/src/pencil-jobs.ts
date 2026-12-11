@@ -4,12 +4,13 @@
  *
  * Pencil pictures take a few hundred milliseconds. A picture for the view is
  * out of date as soon as the next one is asked for, so a new view job cancels
- * the view jobs before it (queued ones are skipped, a running one stops at its
+ * the view jobs before it ("draw" jobs count as view jobs) (queued ones are skipped, a running one stops at its
  * next batch of strokes). Export jobs are never cancelled.
  */
 import type { Scene } from "@bluegraph/core";
 
-export type PencilPurpose = "view" | "export";
+/** "draw" is a view that sends the picture as it is painted, stroke by stroke ("being drawn"). */
+export type PencilPurpose = "view" | "draw" | "export";
 
 export interface PencilRequest {
   id: number;
@@ -22,6 +23,7 @@ export interface PencilRequest {
 }
 
 export type PencilResponse =
+  | { id: number; status: "progress"; bitmap: ImageBitmap }
   | { id: number; status: "done"; bitmap?: ImageBitmap; png?: Blob }
   | { id: number; status: "cancelled" }
   | { id: number; status: "failed"; message: string };
@@ -58,9 +60,9 @@ export function createJobQueue(run: (job: PencilJob) => Promise<void>): JobQueue
 
   return {
     submit(request) {
-      if (request.purpose === "view") {
-        for (const job of queue) if (job.purpose === "view") job.cancelled = true;
-        if (current?.purpose === "view") current.cancelled = true;
+      if (request.purpose !== "export") {
+        for (const job of queue) if (job.purpose !== "export") job.cancelled = true;
+        if (current && current.purpose !== "export") current.cancelled = true;
       }
       queue.push({ ...request, cancelled: false });
       void pump();
