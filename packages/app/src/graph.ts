@@ -144,10 +144,28 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
       c.style.width = `${w}px`;
       c.style.height = `${h}px`;
     }
+    const before = store.scene;
     if (w > 0 && h > 0) {
-      const view = store.scene.view;
+      const view = before.view;
       store.update((s) => setView(s, w0 > 0 && h0 > 0 ? resizeView(view, w0, h0, w, h) : equalAspectView(view, w, h)));
     }
+    // A new view has already called changed() through the store.
+    if (store.scene === before) changed();
+  }
+
+  /**
+   * Watches the screen's pixel density: moving the window to another screen
+   * (or browser zoom) changes it without resizing the container, and the
+   * canvases would stay at the old sharpness until the next edit.
+   */
+  let pixelRatioQuery: MediaQueryList | null = null;
+  function watchPixelRatio(): void {
+    pixelRatioQuery?.removeEventListener("change", onPixelRatioChange);
+    pixelRatioQuery = typeof win.matchMedia === "function" ? win.matchMedia(`(resolution: ${win.devicePixelRatio || 1}dppx)`) : null;
+    pixelRatioQuery?.addEventListener("change", onPixelRatioChange);
+  }
+  function onPixelRatioChange(): void {
+    watchPixelRatio();
     changed();
   }
 
@@ -215,6 +233,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   const resize = new win.ResizeObserver(syncSize);
   resize.observe(container);
   syncSize();
+  watchPixelRatio();
 
   return {
     fitView(view) {
@@ -245,6 +264,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     destroy() {
       unsubscribe();
       resize.disconnect();
+      pixelRatioQuery?.removeEventListener("change", onPixelRatioChange);
       idle.cancel();
       if (frame !== 0) win.cancelAnimationFrame(frame);
       canvas.remove();

@@ -37,7 +37,7 @@ export interface SampleOptions {
 }
 
 export interface SampledCurve {
-  /** Polylines in world coordinates, in increasing x. */
+  /** Polylines in world coordinates, in increasing x; each has at least two points (isolated points are dropped). */
   segments: Vec2[][];
   /** x of each detected discontinuity (asymptote, jump, undefined point), increasing. */
   breaks: number[];

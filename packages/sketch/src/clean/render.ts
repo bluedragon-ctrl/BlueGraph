@@ -96,17 +96,13 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
     ctx.strokeStyle = item.color;
     ctx.lineWidth = theme.curveWidth;
     ctx.beginPath();
+    // The sampler only returns polylines of two or more points.
     for (const segment of geometry.curve.segments) {
       segment.forEach(([x, y], i) => {
         const [sx, sy] = t.toScreen(x, y);
         if (i === 0) ctx.moveTo(sx, sy);
         else ctx.lineTo(sx, sy);
       });
-      // A lone point (an isolated defined x) still shows as a dot.
-      if (segment.length === 1) {
-        const [sx, sy] = t.toScreen(segment[0]![0], segment[0]![1]);
-        ctx.lineTo(sx + 0.01, sy);
-      }
     }
     ctx.stroke();
   }

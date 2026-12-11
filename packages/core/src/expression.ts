@@ -102,6 +102,15 @@ const HINTS: Record<string, string> = {
   Pi: "pi",
 };
 
+/**
+ * Looks `name` up in one of the tables above. Only the table's own entries
+ * count: a typed name such as `toString` or `constructor` must not find
+ * Object.prototype's members.
+ */
+function lookup<T>(table: Record<string, T>, name: string): T | undefined {
+  return Object.hasOwn(table, name) ? table[name] : undefined;
+}
+
 /** Supported functions, for help texts. */
 export const EXPRESSION_FUNCTIONS: readonly string[] = Object.keys(FUNCTIONS);
 
@@ -219,12 +228,11 @@ function compileNode(node: MathNode, variables: readonly string[]): Eval {
       const name = (node as unknown as { name: string }).name;
       const index = variables.indexOf(name);
       if (index >= 0) return (v) => v[index];
-      if (name in CONSTANTS) {
-        const value = CONSTANTS[name];
-        return () => value;
-      }
-      if (name in FUNCTIONS) throw new CheckError(`Write ${name}(x) with parentheses.`, name);
-      if (name in HINTS) throw new CheckError(`Unknown name "${name}". Did you mean ${HINTS[name]}?`, name);
+      const constant = lookup(CONSTANTS, name);
+      if (constant !== undefined) return () => constant;
+      if (lookup(FUNCTIONS, name)) throw new CheckError(`Write ${name}(x) with parentheses.`, name);
+      const hint = lookup(HINTS, name);
+      if (hint) throw new CheckError(`Unknown name "${name}". Did you mean ${hint}?`, name);
       const split = splitIntoKnownNames(name, [...variables, ...Object.keys(CONSTANTS)]);
       if (split) throw new CheckError(`Unknown name "${name}". Did you mean ${split}?`, name);
       if (name === "y" && !variables.includes("y")) {
@@ -260,12 +268,13 @@ function compileNode(node: MathNode, variables: readonly string[]): Eval {
       const fnNode = node as unknown as { fn: MathNode; args: MathNode[] };
       if (fnNode.fn.type !== "SymbolNode") throw new CheckError("Can't read this expression.");
       const name = (fnNode.fn as unknown as { name: string }).name;
-      const def = FUNCTIONS[name];
+      const def = lookup(FUNCTIONS, name);
       if (!def) {
-        if (variables.includes(name) || name in CONSTANTS) {
+        if (variables.includes(name) || lookup(CONSTANTS, name) !== undefined) {
           throw new CheckError(`${name} is not a function. Write ${name}*( ... ) to multiply.`, name);
         }
-        if (name in HINTS) throw new CheckError(`Unknown function "${name}". Did you mean ${HINTS[name]}?`, name);
+        const hint = lookup(HINTS, name);
+        if (hint) throw new CheckError(`Unknown function "${name}". Did you mean ${hint}?`, name);
         throw new CheckError(`Unknown function "${name}".`, name);
       }
       const n = fnNode.args.length;

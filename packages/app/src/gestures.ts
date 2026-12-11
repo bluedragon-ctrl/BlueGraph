@@ -1,6 +1,6 @@
 /**
  * Pan and zoom maths for pointer gestures, in screen pixels. Pure functions:
- * the DOM wiring is in `interaction.ts`.
+ * the DOM wiring is in `graph.ts`.
  */
 import { createViewTransform, panView, zoomView, type ViewRange } from "@bluegraph/core";
 

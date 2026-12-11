@@ -123,6 +123,13 @@ describe("compileFunction: friendly errors", () => {
     expect(error("log()").message).toMatch(/log takes 1 or 2 arguments/);
   });
 
+  it("does not take Object.prototype members for functions, constants or hints", () => {
+    for (const name of ["toString", "valueOf", "constructor", "hasOwnProperty", "__proto__", "isPrototypeOf"]) {
+      expect(error(`${name}(x)`).message).toMatch(/Unknown function/);
+      expect(error(`x + ${name}`).message).toMatch(/Unknown name/);
+    }
+  });
+
   it("explains that x is not a function", () => {
     expect(error("x(x + 1)").message).toMatch(/x is not a function/);
   });
