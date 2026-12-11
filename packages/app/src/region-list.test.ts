@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
-import { parseScene, type RegionItem, type Scene, type SceneInput } from "@bluegraph/core";
+import { parseScene, updateItem, type RegionItem, type Scene, type SceneInput } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mountRegionList } from "./region-list.js";
-import { updateItem } from "./scene-edit.js";
 import { SceneStore } from "./store.js";
 
 function scene(items: SceneInput["items"]): Scene {

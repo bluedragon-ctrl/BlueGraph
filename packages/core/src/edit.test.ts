@@ -1,13 +1,63 @@
 import { describe, expect, it } from "vitest";
-import { addItem, itemErrors, newFunction, newRegion, patchItem, sameExpr } from "./edit.js";
-import { PENCIL_COLORS } from "./naming.js";
-import { createScene, type Item, type Scene } from "./scene.js";
+import { addItem, itemErrors, newFunction, newRegion, patchItem, removeItem, sameExpr, setRegionShape, updateItem } from "./edit.js";
+import { PENCIL_COLORS, nextItemId } from "./naming.js";
+import { createScene, parseScene, type Item, type Scene } from "./scene.js";
 
 function withFunctions(...exprs: string[]): Scene {
   return exprs.reduce((scene, expr) => addItem(scene, newFunction(scene, { expr })), createScene());
 }
 
+function valid(scene: Scene): Scene {
+  const parsed = parseScene(scene);
+  if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
+  return parsed.scene;
+}
+
 describe("scene edits", () => {
+  it("reuses a free id and skips used colours", () => {
+    const scene = removeItem(withFunctions("x", "x"), "f1"); // f2 red is left
+    expect(nextItemId(scene)).toBe("f1");
+    expect(newFunction(scene)).toMatchObject({ id: "f1", color: PENCIL_COLORS[0] });
+  });
+
+  it("updates one item without changing the input scene", () => {
+    const scene = withFunctions("x", "1");
+    const copy = JSON.parse(JSON.stringify(scene));
+    const next = updateItem(scene, "f2", { color: "#123456", visible: false });
+    expect(valid(next).items[1]).toMatchObject({ id: "f2", expr: "1", color: "#123456", visible: false });
+    expect(next.items[0]).toBe(scene.items[0]);
+    expect(scene).toEqual(copy);
+  });
+
+  it("returns the same scene when nothing changes", () => {
+    const scene = withFunctions("x");
+    expect(updateItem(scene, "f1", { expr: "x" })).toBe(scene);
+    expect(updateItem(scene, "nope", { expr: "x^2" })).toBe(scene);
+    expect(removeItem(scene, "nope")).toBe(scene);
+  });
+
+  it("updates only the fields a region has; null removes the x-range", () => {
+    const scene = addItem(withFunctions("x"), newRegion(withFunctions("x")));
+    const next = updateItem(scene, "r1", { g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
+    expect(valid(next).items[1]).toMatchObject({ f: "x", g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
+    expect(updateItem(scene, "r1", { expr: "x" })).toBe(scene);
+    const open = updateItem(next, "r1", { domain: null });
+    expect("domain" in open.items[1]!).toBe(false);
+    expect(updateItem(open, "r1", { domain: null })).toBe(open);
+  });
+
+  it("turns a region into the other shape and keeps the bounds", () => {
+    const between = addItem(createScene(), newRegion(createScene(), { f: "x + 2", g: "x^2" }));
+    const ineq = valid(setRegionShape(between, "r1", "inequality"));
+    expect(ineq.items[0]).toMatchObject({ shape: "inequality", inequality: "x^2 <= y <= x + 2" });
+    expect("f" in ineq.items[0]!).toBe(false);
+    expect(valid(setRegionShape(ineq, "r1", "between")).items[0]).toMatchObject({ shape: "between", f: "x + 2", g: "x^2" });
+    // One bound: between it and the x-axis.
+    const one = valid(setRegionShape(updateItem(ineq, "r1", { inequality: "y > 2x" }), "r1", "between"));
+    expect(one.items[0]).toMatchObject({ f: "2x", g: "0" });
+    expect(setRegionShape(ineq, "r1", "inequality")).toBe(ineq);
+  });
+
   it("names and colours new items", () => {
     const scene = withFunctions("x", "x^2");
     expect(scene.items.map((i) => [i.id, i.color])).toEqual([

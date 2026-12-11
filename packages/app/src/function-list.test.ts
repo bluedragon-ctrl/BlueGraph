@@ -1,8 +1,7 @@
 // @vitest-environment happy-dom
-import { parseScene, type FunctionItem, type Scene } from "@bluegraph/core";
+import { PENCIL_COLORS, parseScene, updateItem, type FunctionItem, type Scene } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mountFunctionList } from "./function-list.js";
-import { PENCIL_COLORS, updateItem } from "./scene-edit.js";
 import { SceneStore } from "./store.js";
 
 function scene(items: { id: string; expr: string; color?: string; visible?: boolean }[]): Scene {

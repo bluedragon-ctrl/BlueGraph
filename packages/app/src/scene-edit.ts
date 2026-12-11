@@ -1,27 +1,9 @@
 /**
- * Pure edits of the scene document. Every UI action goes through one of these
- * and gets a new scene back; the old one is left untouched. Item edits come
- * from `@bluegraph/core`, so the app and the MCP server follow the same rules.
+ * Pure edits of the scene's view and look. Every UI action goes through one of
+ * these or the item edits of `@bluegraph/core` (shared with the MCP server)
+ * and gets a new scene back; the old one is left untouched.
  */
-import { DEFAULT_VIEW, addItem, newFunction, newRegion, type Paper, type Scene, type View } from "@bluegraph/core";
-
-export { DEFAULT_VIEW, PENCIL_COLORS, nextColor, nextItemId, removeItem, setRegionShape, updateItem, type ItemPatch } from "@bluegraph/core";
-
-/** Adds a function at the end of the list. Returns the new scene and the new item's id. */
-export function addFunction(scene: Scene, expr = ""): { scene: Scene; id: string } {
-  const item = newFunction(scene, { expr });
-  return { scene: addItem(scene, item), id: item.id };
-}
-
-/**
- * Adds a shaded region at the end of the list: by default the area between
- * the last function with an expression and the x-axis, in that function's
- * colour. Returns the new scene and the new item's id.
- */
-export function addRegion(scene: Scene): { scene: Scene; id: string } {
-  const item = newRegion(scene);
-  return { scene: addItem(scene, item), id: item.id };
-}
+import type { Paper, Scene, View } from "@bluegraph/core";
 
 /** Smallest and largest width or height of the view, so zooming cannot break the maths. */
 export const MIN_VIEW_SIZE = 1e-6;

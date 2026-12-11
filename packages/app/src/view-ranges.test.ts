@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
-import { createScene, type View } from "@bluegraph/core";
+import { DEFAULT_VIEW, createScene, type View } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_VIEW, setView } from "./scene-edit.js";
+import { setView } from "./scene-edit.js";
 import { SceneStore } from "./store.js";
 import { formatRangeValue, mountViewRanges, parseRangeValue } from "./view-ranges.js";
 
