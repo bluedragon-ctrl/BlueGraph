@@ -5,7 +5,9 @@
  *
  * Patches are painted back to front (painter's algorithm), which is right
  * for one surface and close enough where surfaces cross; the pencil look of
- * step 13 uses a depth buffer. Like the 2D renderer it only draws through the
+ * step 13 uses a depth buffer. A solid is painted as a whole at its mean
+ * depth: its faces that turn towards the viewer, then its edges and letters,
+ * so solids in front cover the lines of those behind. Like the 2D renderer it only draws through the
  * structural canvas types, so it runs in the browser, in a worker and in Node,
  * and it is fast enough for every pointer move while orbiting.
  */
@@ -159,14 +161,11 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
     for (const corners of geometry.patches) patches.push(shadePatch(p, light, corners, rgb));
   }
   const solids = solidsOf(scene).map((item) => viewSolid(item, p, light));
-  for (const view of solids) patches.push(...solidPatches(view));
-  drawPatches(ctx, patches);
-  for (const view of solids) drawSolidLines(ctx, view);
+  drawBackToFront(ctx, patches, solids, theme);
 
   // Edges in front of the surfaces stay light, so the surface shows through.
   strokeLines(ctx, box.front, theme.axis, 0.7, 0.35);
   drawAxisLabels(ctx, box, theme);
-  drawCornerLabels(ctx, solids, theme);
   ctx.restore();
   return { errors };
 }
@@ -312,25 +311,49 @@ export function newellNormal(points: Vec3[]): Vec3 {
   return n[0] === 0 && n[1] === 0 && n[2] === 0 ? cross([1, 0, 0], [0, 1, 0]) : n;
 }
 
-/** Fills the patches back to front, each with its mesh lines (which also hide the seams between them). */
-function drawPatches(ctx: VectorContext2DLike, patches: Patch[]): void {
-  patches.sort((a, b) => a.depth - b.depth);
-  ctx.lineWidth = MESH_WIDTH;
-  // Plain joins: much cheaper than round ones for thousands of tiny outlines.
-  ctx.lineJoin = "miter";
-  for (const patch of patches) {
-    ctx.beginPath();
-    patch.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
-    ctx.closePath();
-    ctx.fillStyle = patch.fill;
-    ctx.fill();
-    ctx.strokeStyle = patch.mesh;
-    ctx.stroke();
+/**
+ * Paints surface patches and solids back to front: each patch with its mesh
+ * lines (which also hide the seams between patches), each solid with its
+ * faces, edges and letters.
+ */
+function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: SolidView[], theme: CleanTheme): void {
+  const layers: ({ depth: number; patch: Patch } | { depth: number; solid: SolidView })[] = [
+    ...patches.map((patch) => ({ depth: patch.depth, patch })),
+    ...solids.map((solid) => ({ depth: solid.depth, solid })),
+  ];
+  layers.sort((a, b) => a.depth - b.depth);
+  const patchStyle = () => {
+    ctx.lineWidth = MESH_WIDTH;
+    // Plain joins: much cheaper than round ones for thousands of tiny outlines.
+    ctx.lineJoin = "miter";
+  };
+  patchStyle();
+  for (const layer of layers) {
+    if ("patch" in layer) {
+      fillPatch(ctx, layer.patch);
+      continue;
+    }
+    // A solid is convex, so its faces turned towards the viewer do not cover each other.
+    for (const patch of solidPatches(layer.solid)) fillPatch(ctx, patch);
+    ctx.lineJoin = "round";
+    drawSolidLines(ctx, layer.solid);
+    drawCornerLabels(ctx, layer.solid, theme);
+    patchStyle();
   }
   ctx.lineJoin = "round";
 }
 
-/** The faces of a solid that turn towards the viewer (a solid is convex, so none of them hides another), lit like surfaces. */
+function fillPatch(ctx: VectorContext2DLike, patch: Patch): void {
+  ctx.beginPath();
+  patch.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.closePath();
+  ctx.fillStyle = patch.fill;
+  ctx.fill();
+  ctx.strokeStyle = patch.mesh;
+  ctx.stroke();
+}
+
+/** The faces of a solid that turn towards the viewer, lit like surfaces. */
 function solidPatches(view: SolidView): Patch[] {
   const rgb = parseColor(view.item.color);
   return view.faces
@@ -339,7 +362,7 @@ function solidPatches(view: SolidView): Patch[] {
       const tone = face.darkness.reduce((a, b) => a + b, 0) / face.darkness.length;
       const k = 1 - 0.5 * tone;
       const fill = css(rgb.map((v) => v * k + (255 - v * k) * 0.35 * (1 - tone)) as [number, number, number]);
-      return { points: face.points, depth: face.points.reduce((sum, q) => sum + q[2], 0) / face.points.length, fill, mesh: fill };
+      return { points: face.points, depth: view.depth, fill, mesh: fill };
     });
 }
 
@@ -367,9 +390,9 @@ function polyline(ctx: VectorContext2DLike, points: readonly (readonly number[])
   points.forEach((q, i) => (i === 0 ? ctx.moveTo(q[0]!, q[1]!) : ctx.lineTo(q[0]!, q[1]!)));
 }
 
-/** The letters at the corners of solids, in the stroke font. */
-function drawCornerLabels(ctx: VectorContext2DLike, solids: SolidView[], theme: CleanTheme): void {
-  const labels = solids.flatMap((s) => s.labels);
+/** The letters at the corners of a solid, in the stroke font. */
+function drawCornerLabels(ctx: VectorContext2DLike, view: SolidView, theme: CleanTheme): void {
+  const { labels } = view;
   if (labels.length === 0) return;
   ctx.beginPath();
   for (const label of labels) for (const stroke of textStrokes(label.text, label.x, label.y, label.size)) polyline(ctx, stroke);

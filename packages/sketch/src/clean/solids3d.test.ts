@@ -1,6 +1,6 @@
 import { createProjection, parseScene, type SolidItem } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
-import { dashPolyline, solidsOf, viewSolid } from "./solids3d.js";
+import { darkness, dashPolyline, solidDarkness, solidsOf, viewSolid } from "./solids3d.js";
 import { lightDirection as light3d } from "./render3d.js";
 
 const solid = (shape: SolidItem["shape"], extra: object = {}): SolidItem => ({ id: "b", kind: "solid", shape, x: 0, y: 0, z: 0, labels: true, color: "#1f5fbf", style: "crosshatch", visible: true, ...extra }) as SolidItem;
@@ -44,6 +44,34 @@ describe("viewSolid", () => {
     expect(view.runs.some((r) => r.visible)).toBe(true);
     expect(view.runs.some((r) => !r.visible)).toBe(true);
     expect(view.silhouettes).toHaveLength(2);
+  });
+
+  it("lights a solid from outside only: a place turned away from the light is dark", () => {
+    const l = light;
+    const away = [-l[0], -l[1], -l[2]] as const;
+    expect(solidDarkness(l, l)).toBe(0);
+    expect(solidDarkness(away, l)).toBe(1);
+    // A surface has two sides: the other side faces the light.
+    expect(darkness(away, l)).toBe(0);
+  });
+
+  it("puts the darkest seen part of a sphere on the side away from the light (lower right)", () => {
+    const view = viewSolid(solid("sphere", { z: 3, radius: 2 }), p, light);
+    const seen = view.faces.filter((f) => f.facing > 0);
+    const mean = (f: (typeof seen)[number]) => f.darkness.reduce((a, b) => a + b, 0) / f.darkness.length;
+    const centre = (f: (typeof seen)[number]) => [f.points.reduce((s, q) => s + q[0], 0) / f.points.length, f.points.reduce((s, q) => s + q[1], 0) / f.points.length];
+    const darkest = seen.reduce((a, b) => (mean(b) > mean(a) ? b : a));
+    const brightest = seen.reduce((a, b) => (mean(b) < mean(a) ? b : a));
+    const [dx, dy] = centre(darkest);
+    const [bx, by] = centre(brightest);
+    expect(dx).toBeGreaterThan(bx);
+    expect(dy).toBeGreaterThan(by);
+    expect(mean(darkest)).toBeGreaterThan(0.9);
+  });
+
+  it("gives a nearer solid a larger depth", () => {
+    // x points towards the viewer at the default camera.
+    expect(viewSolid(solid("cube", { x: 2 }), p, light).depth).toBeGreaterThan(viewSolid(solid("cube", { x: -2 }), p, light).depth);
   });
 
   it("lists only visible solids", () => {

@@ -440,21 +440,22 @@ function hatchSurface(r: Raster, index: number, surface: Surface, theme: PencilT
       const t1 = Math.max(...along);
       // Lines of lighter classes need a darker place to appear, so tone thickens gradually.
       const threshold = layer.from + layer.step * (((k % layer.classes) + layer.classes) % layer.classes) + 0.04 * rng.signed();
-      let runStart = -1;
+      // Positions along the line are negative before its foot point, so "no run" is null, not -1.
+      let runStart: number | null = null;
       let gap = 0;
-      let lastIn = -1;
+      let lastIn = 0;
       for (let t = Math.floor(t0); t <= Math.ceil(t1) + 1; t++) {
         const tone = t <= t1 ? toneAt(origin[0] + d[0] * t, origin[1] + d[1] * t) : -1;
         if (tone >= threshold) {
-          if (runStart < 0) runStart = t;
+          if (runStart === null) runStart = t;
           lastIn = t;
           gap = 0;
-        } else if (runStart >= 0 && ++gap > 2) {
+        } else if (runStart !== null && ++gap > 2) {
           emitRun(runStart, lastIn);
-          runStart = -1;
+          runStart = null;
         }
       }
-      if (runStart >= 0) emitRun(runStart, lastIn);
+      if (runStart !== null) emitRun(runStart, lastIn);
 
       function emitRun(from: number, to: number): void {
         const inA = inset + rng.range(0.3, 0.8 + 2.2 * looseness);

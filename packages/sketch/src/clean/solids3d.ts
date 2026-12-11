@@ -42,11 +42,28 @@ export interface SolidView {
   /** Outlines of round solids (polylines on the screen). */
   silhouettes: Projected[][];
   labels: BoxLabel[];
+  /** Mean depth of its corners (as in `Projected`, larger = nearer): the clean look paints solids back to front by it. */
+  depth: number;
 }
 
-/** Darkness of a surface turned like `normal`: facing the light is bright, turned away is dark. */
+/** Darkness for a light that falls `lit` (0 … 1) straight onto a place: 1 is fully lit (bright), 0 is in shadow (dark). */
+function toneFor(lit: number): number {
+  // Rounding can put `lit` a hair above 1, and a negative number to a fractional power is NaN.
+  return Math.min(1, 1.05 * Math.max(0, 1 - lit) ** 1.25);
+}
+
+/**
+ * Darkness of a surface turned like `normal`: facing the light is bright,
+ * turned away is dark. A surface z = f(x, y) has two sides that can both be
+ * seen, so either side may face the light.
+ */
 export function darkness(normal: Vec3, light: Vec3): number {
-  return Math.min(1, 1.05 * (1 - Math.abs(dot(normal, light))) ** 1.25);
+  return toneFor(Math.abs(dot(normal, light)));
+}
+
+/** Darkness of the outside of a solid with outward `normal`: a closed body is only lit from outside, so a place turned away from the light is in shadow. */
+export function solidDarkness(normal: Vec3, light: Vec3): number {
+  return toneFor(Math.max(0, dot(normal, light)));
 }
 
 /** Half the sides of the box (the scale of its normalized coordinates). */
@@ -68,10 +85,11 @@ export function viewSolid(item: SolidItem, p: Projection, light: Vec3): SolidVie
   const faces: ViewFace[] = mesh.faces.map((face) => ({
     corners: face.corners,
     points: face.corners.map((i) => projected[i]!),
-    darkness: faceNormals(mesh, face, half).map((n) => darkness(n, light)),
+    darkness: faceNormals(mesh, face, half).map((n) => solidDarkness(n, light)),
     facing: faceFacing(mesh, face, half, p.toViewer),
   }));
-  return { item, mesh, faces, runs: edgeRuns(mesh, faces, projected), silhouettes: silhouettes(item, p), labels: cornerLabels(mesh, projected) };
+  const depth = projected.reduce((sum, q) => sum + q[2], 0) / projected.length;
+  return { item, mesh, faces, runs: edgeRuns(mesh, faces, projected), silhouettes: silhouettes(item, p), labels: cornerLabels(mesh, projected), depth };
 }
 
 /** The key of the edge between two vertices. */
