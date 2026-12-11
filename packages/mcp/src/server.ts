@@ -42,7 +42,7 @@ always drawn as a cube, seen through a camera (azimuth: degrees around the z-axi
 default 30; elevation: degrees above the xy-plane, default 25; zoom, default 1). add_surface draws z = f(x, y),
 such as "x^2 - y^2" or "sin(x)*cos(y)"; it is cut off at the top and bottom of the box. Parameters work in 3D too.
 add_solid draws a cube, cuboid, prism, pyramid, cylinder, cone or sphere standing at (x, y, z); corners get letters A, B, C, ...
-(S for an apex), hidden edges are dashed, round solids get an outline; like surfaces, they are cut off at the walls of the box. Because the box is drawn as a cube, give the three axes
+(S for an apex; later solids A', B', ...), hidden edges are dashed, round solids get an outline; like surfaces, they are cut off at the walls of the box. Because the box is drawn as a cube, give the three axes
 equal ranges (for example -4 to 4 and z from 0 to 8) or the solids look stretched.
 A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces and solids to 3D ones.
 
@@ -246,7 +246,8 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         'Draws a solid in a 3D graph (start one with new_graph and dimension "3d"). It stands on its base, whose middle is (x, y, z) (default the origin; for a sphere that is its middle). ' +
         "Sizes by shape: cube: side; cuboid: width (along x), depth (along y), height; prism: sides (3 to 12, default 3), side (edge of the regular base), height; " +
         "pyramid: sides (default 4), side, height; cylinder and cone: radius, height; sphere: radius. Sizes left out take a default. " +
-        "Corners get letters A, B, C, ... (bottom first, S for an apex) unless labels is false; edges hidden behind the solid are dashed. " +
+        "Corners get letters A, B, C, ... (bottom first, S for an apex) unless labels is false; the second lettered solid gets A', B', ..., the third A'', ... " +
+        "Edges hidden behind the solid are dashed. " +
         "A solid is cut off at the walls of the box (the cut is drawn as a flat face), so make the box big enough for it.",
       inputSchema: {
         shape: z.enum(SOLID_SHAPES).describe("cube, cuboid, prism, pyramid, cylinder, cone or sphere."),

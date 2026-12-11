@@ -1,7 +1,7 @@
 import { createProjection, parseScene, type SolidItem } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
-import { darkness, dashPolyline, solidDarkness, solidsOf, viewSolid } from "./solids3d.js";
-import { lightDirection as light3d } from "./render3d.js";
+import { darkness, dashPolyline, frontDepth, solidDarkness, solidsOf, viewSolid, viewSolids } from "./solids3d.js";
+import { boxLayout, lightDirection as light3d } from "./render3d.js";
 
 const solid = (shape: SolidItem["shape"], extra: object = {}): SolidItem => ({ id: "b", kind: "solid", shape, x: 0, y: 0, z: 0, labels: true, color: "#1f5fbf", style: "crosshatch", visible: true, ...extra }) as SolidItem;
 const BOX = { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 };
@@ -78,5 +78,71 @@ describe("viewSolid", () => {
     const scene = parseScene({ dimension: "3d", items: [{ id: "a", kind: "solid", shape: "cube" }, { id: "b", kind: "solid", shape: "cone", visible: false }] });
     if (!scene.ok) throw new Error("scene");
     expect(solidsOf(scene.scene).map((s) => s.id)).toEqual(["a"]);
+  });
+});
+
+describe("corner letters", () => {
+  const sceneOf = (items: object[]) => {
+    const parsed = parseScene({ dimension: "3d", box: BOX, items });
+    if (!parsed.ok) throw new Error(parsed.errors.join());
+    return parsed.scene;
+  };
+  const texts = (scene: ReturnType<typeof sceneOf>) => {
+    const box = boxLayout(scene, 440, 380);
+    const views = viewSolids(scene, box.projection, light3d(box.projection), box.labels);
+    return { box, views };
+  };
+
+  it("gives later lettered solids primes, so no two corners share a name", () => {
+    const { views } = texts(
+      sceneOf([
+        { id: "a", kind: "solid", shape: "cube", x: -2, y: -2 },
+        { id: "ball", kind: "solid", shape: "sphere", x: 2, y: -2, z: 1 },
+        { id: "b", kind: "solid", shape: "pyramid", x: 2, y: 2 },
+        { id: "c", kind: "solid", shape: "cone", x: -2, y: 2 },
+      ]),
+    );
+    expect(views.map((v) => v.corners.map((c) => c.text).join(" "))).toEqual(["A B C D E F G H", "", "A' B' C' D' S'", "S''"]);
+  });
+
+  it("leaves out the letters of corners hidden behind another solid", () => {
+    // A small cube right behind a big one (the viewer is towards +x, +y).
+    const { views } = texts(sceneOf([
+      { id: "back", kind: "solid", shape: "cube", x: -1, y: -0.5, side: 1 },
+      { id: "front", kind: "solid", shape: "cube", x: 1.5, y: 1, side: 4 },
+    ]));
+    expect(views[0]!.corners).toHaveLength(8);
+    expect(views[0]!.labels.length).toBeLessThan(8);
+    expect(views[1]!.labels).toHaveLength(8);
+  });
+
+  it("keeps letters apart from each other and from the tick numbers", () => {
+    const { box, views } = texts(
+      sceneOf([
+        { id: "cube", kind: "solid", shape: "cube", x: -2, y: -1.5, side: 2.2 },
+        { id: "pyr", kind: "solid", shape: "pyramid", x: 2.2, y: -1.5, side: 2.4, height: 3.5 },
+        { id: "prism", kind: "solid", shape: "prism", x: 0, y: 2.6, side: 2, height: 3 },
+      ]),
+    );
+    const letters = views.flatMap((v) => v.labels);
+    // The back corner of the prism hides behind the cube.
+    expect(letters.length).toBeGreaterThanOrEqual(8 + 5 + 5);
+    const all = [...letters, ...box.labels];
+    for (const a of letters) {
+      for (const b of all) {
+        if (a === b) continue;
+        const apart = Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.size), a.y - (b.y + b.size));
+        expect(apart, `${a.text} and ${b.text}`).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  it("finds the front of a solid on the screen", () => {
+    const view = viewSolid(solid("cube", { side: 2, z: 3 }), p, light3d(p));
+    const middle = p.project(0, 0, 4);
+    const front = frontDepth(view.body, middle[0], middle[1]);
+    expect(front).not.toBeNull();
+    expect(front!).toBeGreaterThan(middle[2]);
+    expect(frontDepth(view.body, 2, 2)).toBeNull();
   });
 });

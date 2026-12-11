@@ -41,9 +41,27 @@ export interface SolidView {
   runs: EdgeRun[];
   /** Outlines of round solids (polylines on the screen). */
   silhouettes: Projected[][];
+  /** Letters at the corners, placed (see `viewSolids`). */
   labels: BoxLabel[];
+  /** The lettered corners: where they are on the screen and which way is away from the middle of the solid. */
+  corners: Corner[];
+  /** The solid as a convex body on the screen, for "what is in front of what". */
+  body: Body;
   /** Mean depth of its corners (as in `Projected`, larger = nearer): the clean look paints solids back to front by it. */
   depth: number;
+}
+
+/** A lettered corner of a solid. */
+export interface Corner {
+  text: string;
+  at: Projected;
+  /** Unit direction on the screen away from the middle of the solid: the first place to try for the letter. */
+  out: [number, number];
+}
+
+/** A convex body on the screen: per face, a x + b y + c·depth ≤ k inside. */
+export interface Body {
+  planes: [number, number, number, number][];
 }
 
 /** Darkness for a light that falls `lit` (0 … 1) straight onto a place: 1 is fully lit (bright), 0 is in shadow (dark). */
@@ -78,8 +96,31 @@ export function solidsOf(scene: Scene): SolidItem[] {
   return scene.items.filter((i): i is SolidItem => i.kind === "solid" && i.visible);
 }
 
-/** Looks at a solid through `p`; `light` is the direction of the light in normalized coordinates. */
-export function viewSolid(item: SolidItem, p: Projection, light: Vec3): SolidView {
+/** Whether a solid gets letters at its corners. */
+const lettered = (item: SolidItem) => item.labels && item.shape !== "sphere" && item.shape !== "cylinder";
+
+/**
+ * The visible solids of a scene seen through `p`, with their letters placed.
+ * Every lettered solid after the first gets primes (A', B', … then A'', …),
+ * so no two corners share a name. A letter goes beside its corner, away
+ * from the middle of its solid, but turns round the corner where that would
+ * cover another letter, a tick number (`taken`), another corner or another
+ * solid. A corner hidden behind another solid loses its letter, which would
+ * otherwise float on that solid.
+ */
+export function viewSolids(scene: Scene, p: Projection, light: Vec3, taken: readonly BoxLabel[] = []): SolidView[] {
+  let primes = 0;
+  const views = solidsOf(scene).map((item) => {
+    const view = viewSolid(item, p, light, "'".repeat(primes));
+    if (lettered(item)) primes++;
+    return view;
+  });
+  placeCornerLabels(views, taken);
+  return views;
+}
+
+/** Looks at a solid through `p`; `light` is the direction of the light in normalized coordinates; `mark` goes after each letter. */
+export function viewSolid(item: SolidItem, p: Projection, light: Vec3, mark = ""): SolidView {
   // Like surfaces, solids are cut at the walls of the box.
   const mesh = clipSolidMesh(solidMesh(item), p.box);
   const half = halfBox(p);
@@ -91,7 +132,125 @@ export function viewSolid(item: SolidItem, p: Projection, light: Vec3): SolidVie
     facing: faceFacing(mesh, face, half, p.toViewer),
   }));
   const depth = projected.length === 0 ? 0 : projected.reduce((sum, q) => sum + q[2], 0) / projected.length;
-  return { item, mesh, faces, runs: edgeRuns(mesh, faces, projected), silhouettes: silhouettes(item, p), labels: cornerLabels(mesh, projected), depth };
+  const corners = cornersOf(mesh, projected, mark);
+  return {
+    item,
+    mesh,
+    faces,
+    runs: edgeRuns(mesh, faces, projected),
+    silhouettes: silhouettes(item, p),
+    labels: corners.map((c) => cornerLabel(c, c.out)),
+    corners,
+    body: bodyOf(mesh, projected),
+    depth,
+  };
+}
+
+/** The convex body of a mesh on the screen; the parallel projection keeps planes plane and the middle inside. */
+function bodyOf(mesh: SolidMesh, projected: Projected[]): Body {
+  const n = projected.length;
+  const middle = projected.reduce<[number, number, number]>((m, q) => [m[0] + q[0] / n, m[1] + q[1] / n, m[2] + q[2] / n], [0, 0, 0]);
+  const planes: Body["planes"] = [];
+  for (const face of mesh.faces) {
+    const points = face.corners.map((i) => projected[i]!);
+    let a = 0;
+    let b = 0;
+    let c = 0;
+    for (let i = 0; i < points.length; i++) {
+      const u = points[i]!;
+      const v = points[(i + 1) % points.length]!;
+      a += (u[1] - v[1]) * (u[2] + v[2]);
+      b += (u[2] - v[2]) * (u[0] + v[0]);
+      c += (u[0] - v[0]) * (u[1] + v[1]);
+    }
+    const length = Math.hypot(a, b, c);
+    if (length < 1e-12) continue;
+    [a, b, c] = [a / length, b / length, c / length];
+    const q = points[0]!;
+    let k = a * q[0] + b * q[1] + c * q[2];
+    // Orient so the middle of the body is inside.
+    if (a * middle[0] + b * middle[1] + c * middle[2] > k) [a, b, c, k] = [-a, -b, -c, -k];
+    planes.push([a, b, c, k]);
+  }
+  return { planes };
+}
+
+/** The depth of the front of a body at a point of the screen, or null where the body is not. */
+export function frontDepth(body: Body, x: number, y: number): number | null {
+  let near = Infinity;
+  let far = -Infinity;
+  for (const [a, b, c, k] of body.planes) {
+    const room = k - a * x - b * y;
+    if (Math.abs(c) < 1e-9) {
+      // A face seen edge-on bounds the body on the screen.
+      if (room < -1e-6) return null;
+    } else if (c > 0) {
+      near = Math.min(near, room / c);
+    } else {
+      far = Math.max(far, room / c);
+    }
+  }
+  return near >= far - 1e-6 && Number.isFinite(near) ? near : null;
+}
+
+/** Turns of the first direction tried for a letter, in degrees, in the order they are tried. */
+const TURNS = [0, 35, -35, 70, -70, 105, -105, 140, -140, 180];
+
+function cornerLabel(corner: Corner, out: readonly [number, number], gap = CORNER_GAP): BoxLabel {
+  return placeOutside(corner.text, CORNER_FONT, [corner.at[0], corner.at[1]], out, gap).label;
+}
+
+/** Smallest room between two letters (or a letter and a number), in pixels. */
+const LETTER_ROOM = 7;
+
+/** Places the letters of all solids (see `viewSolids`). */
+function placeCornerLabels(views: SolidView[], taken: readonly BoxLabel[]): void {
+  const placed: BoxLabel[] = [...taken];
+  const anchors = views.flatMap((view) => view.corners.map((c) => ({ view, at: c.at })));
+  for (const view of views) {
+    const others = views.filter((v) => v !== view);
+    const labels: BoxLabel[] = [];
+    for (const corner of view.corners) {
+      const [x, y, depth] = corner.at;
+      if (others.some((o) => (frontDepth(o.body, x, y) ?? -Infinity) > depth + 0.02)) continue;
+      // Round the corner close to it, then the same a little farther out.
+      const candidates = [CORNER_GAP, CORNER_GAP + 6].flatMap((gap) =>
+        TURNS.map((deg) => {
+          const t = (deg * Math.PI) / 180;
+          const [dx, dy] = corner.out;
+          return cornerLabel(corner, [dx * Math.cos(t) - dy * Math.sin(t), dx * Math.sin(t) + dy * Math.cos(t)], gap);
+        }),
+      );
+      const room = (label: BoxLabel) => Math.min(Infinity, ...placed.map((other) => apart(label, other)));
+      const free = (label: BoxLabel) => room(label) >= LETTER_ROOM && !anchors.some((a) => a.at !== corner.at && inside(label, a.at[0], a.at[1], 3));
+      const off = (solids: SolidView[]) => (label: BoxLabel) => !solids.some((o) => spots(label).some(([sx, sy]) => frontDepth(o.body, sx, sy) !== null));
+      const offAll = off(views);
+      const offOthers = off(others);
+      // Best beside every solid, else at least off the others, else only clear of other letters, else where there is most room.
+      const label =
+        candidates.find((l) => free(l) && offAll(l)) ??
+        candidates.find((l) => free(l) && offOthers(l)) ??
+        candidates.find(free) ??
+        candidates.reduce((best, l) => (room(l) > room(best) ? l : best));
+      labels.push(label);
+      placed.push(label);
+    }
+    view.labels = labels;
+  }
+}
+
+/** How far apart two labels are (negative when they overlap). */
+function apart(a: BoxLabel, b: BoxLabel): number {
+  return Math.max(b.x - (a.x + a.w), a.x - (b.x + b.w), b.y - (a.y + a.size), a.y - (b.y + b.size));
+}
+
+function inside(label: BoxLabel, x: number, y: number, margin: number): boolean {
+  return x > label.x - margin && x < label.x + label.w + margin && y > label.y - margin && y < label.y + label.size + margin;
+}
+
+/** The corners and the middle of a label. */
+function spots(l: BoxLabel): [number, number][] {
+  return [[l.x, l.y], [l.x + l.w, l.y], [l.x, l.y + l.size], [l.x + l.w, l.y + l.size], [l.x + l.w / 2, l.y + l.size / 2]];
 }
 
 /** The key of the edge between two vertices. */
@@ -130,23 +289,16 @@ function silhouettes(item: SolidItem, p: Projection): Projected[][] {
     .map((line) => line.map(([x, y, z]) => p.project(x, y, z)));
 }
 
-/** Letters beside the corners, pushed away from the middle of the solid on the screen. */
-function cornerLabels(mesh: SolidMesh, projected: Projected[]): BoxLabel[] {
+/** The lettered corners, each with the direction away from the middle of the solid on the screen. */
+function cornersOf(mesh: SolidMesh, projected: Projected[], mark: string): Corner[] {
   if (mesh.labels.length === 0) return [];
   const centre = projected.reduce<[number, number]>((s, q) => [s[0] + q[0] / projected.length, s[1] + q[1] / projected.length], [0, 0]);
   return mesh.labels.map(({ text, vertex }) => {
     const at = projected[vertex]!;
-    let dx = at[0] - centre[0];
-    let dy = at[1] - centre[1];
+    const dx = at[0] - centre[0];
+    const dy = at[1] - centre[1];
     const length = Math.hypot(dx, dy);
-    if (length < 1e-6) {
-      dx = 0;
-      dy = -1;
-    } else {
-      dx /= length;
-      dy /= length;
-    }
-    return placeOutside(text, CORNER_FONT, [at[0], at[1]], [dx, dy], CORNER_GAP).label;
+    return { text: text + mark, at, out: length < 1e-6 ? [0, -1] : [dx / length, dy / length] };
   });
 }
 

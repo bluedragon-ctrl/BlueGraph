@@ -18,7 +18,7 @@ import { dot, normalizeVector, sceneParams, type Box, type Projected, type Proje
 import type { SanitizedStroke } from "@bluegraph/pencil";
 import { boxLayout, cachedSurface, lightDirection, newellNormal, type ScreenLine } from "../clean/render3d.js";
 import type { ItemError } from "../clean/render.js";
-import { darkness as toneOf1, dashPolyline, solidsOf, viewSolid, type SolidView } from "../clean/solids3d.js";
+import { darkness as toneOf1, dashPolyline, viewSolids, type SolidView } from "../clean/solids3d.js";
 import { pageDirection } from "../shading.js";
 import { handCurve, handLine, rulerLine } from "./hand.js";
 import { createRng, hashString, mixSeed, type Rng } from "./random.js";
@@ -91,12 +91,13 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
   const surfaces: Surface[] = [];
   const wires: { surface: Surface; lines: Vec3[][] }[] = [];
   const bodies: { surface: Surface; index: number; view: SolidView }[] = [];
+  const views = new Map(viewSolids(scene, p, light, box.labels).map((view) => [view.item.id, view]));
   for (const item of scene.items) {
-    if (item.kind === "solid" && item.visible) {
+    const view = views.get(item.id);
+    if (view) {
       const index = surfaces.length;
-      const surface: Surface = { item, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      const surface: Surface = { item: view.item, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
       surfaces.push(surface);
-      const view = viewSolid(item, p, light);
       fillSolid(raster, index, surface, view);
       bodies.push({ surface, index, view });
       continue;

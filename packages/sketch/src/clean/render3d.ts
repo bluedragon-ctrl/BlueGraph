@@ -6,8 +6,8 @@
  * Patches are painted back to front (painter's algorithm), which is right
  * for one surface and close enough where surfaces cross; the pencil look of
  * step 13 uses a depth buffer. A solid is painted as a whole at its mean
- * depth: its faces that turn towards the viewer, then its edges and letters,
- * so solids in front cover the lines of those behind. Like the 2D renderer it only draws through the
+ * depth: its faces that turn towards the viewer, then its edges, so solids
+ * in front cover the lines of those behind; the letters at the corners come last. Like the 2D renderer it only draws through the
  * structural canvas types, so it runs in the browser, in a worker and in Node,
  * and it is fast enough for every pointer move while orbiting.
  */
@@ -31,7 +31,7 @@ import type { VectorContext2DLike } from "@bluegraph/pencil";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
 import type { CleanRenderResult, CleanTheme, ItemError } from "./render.js";
-import { dashPolyline, solidsOf, viewSolid, type SolidView } from "./solids3d.js";
+import { dashPolyline, viewSolids, type SolidView } from "./solids3d.js";
 
 /** Height of tick numbers and axis names in CSS pixels. */
 const FONT = 10;
@@ -160,8 +160,10 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
     const rgb = parseColor(item.color);
     for (const corners of geometry.patches) patches.push(shadePatch(p, light, corners, rgb));
   }
-  const solids = solidsOf(scene).map((item) => viewSolid(item, p, light));
-  drawBackToFront(ctx, patches, solids, theme);
+  const solids = viewSolids(scene, p, light, box.labels);
+  drawBackToFront(ctx, patches, solids);
+  // Letters are placed clear of each other and, where they can be, of other solids; a corner hidden behind another solid has none. So they go on top.
+  for (const solid of solids) drawCornerLabels(ctx, solid, theme);
 
   // Edges in front of the surfaces stay light, so the surface shows through.
   strokeLines(ctx, box.front, theme.axis, 0.7, 0.35);
@@ -314,9 +316,9 @@ export function newellNormal(points: Vec3[]): Vec3 {
 /**
  * Paints surface patches and solids back to front: each patch with its mesh
  * lines (which also hide the seams between patches), each solid with its
- * faces, edges and letters.
+ * faces and edges.
  */
-function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: SolidView[], theme: CleanTheme): void {
+function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: SolidView[]): void {
   const layers: ({ depth: number; patch: Patch } | { depth: number; solid: SolidView })[] = [
     ...patches.map((patch) => ({ depth: patch.depth, patch })),
     ...solids.map((solid) => ({ depth: solid.depth, solid })),
@@ -337,7 +339,6 @@ function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: Sol
     for (const patch of solidPatches(layer.solid)) fillPatch(ctx, patch);
     ctx.lineJoin = "round";
     drawSolidLines(ctx, layer.solid);
-    drawCornerLabels(ctx, layer.solid, theme);
     patchStyle();
   }
   ctx.lineJoin = "round";
