@@ -17,6 +17,7 @@
     "@bluegraph/sketch": "*"
   },
   "devDependencies": {
+    "happy-dom": "^21.0.4",
     "vite": "^8.0.0",
     "vitest": "^4.0.0"
   }

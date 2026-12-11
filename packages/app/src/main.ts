@@ -1,34 +1,17 @@
-import { equalAspectView } from "@bluegraph/core";
-import { renderClean } from "@bluegraph/sketch";
+import { mountFunctionList } from "./function-list.js";
+import { mountGraph } from "./graph.js";
 import { exampleScene } from "./example.js";
+import { SceneStore } from "./store.js";
 import { APP_TITLE } from "./title.js";
+import { mountViewRanges } from "./view-ranges.js";
+import "./styles.css";
 
 document.title = APP_TITLE;
 
-const scene = exampleScene();
-const app = document.querySelector<HTMLElement>("#app")!;
-const canvas = document.createElement("canvas");
-canvas.setAttribute("aria-label", "Graph");
-app.append(canvas);
-const ctx = canvas.getContext("2d")!;
+const store = new SceneStore(exampleScene());
+const panel = document.querySelector<HTMLElement>("#panel")!;
+const graphArea = document.querySelector<HTMLElement>("#graph")!;
 
-/** Renders the scene at the canvas's current size; one unit is equally long on both axes. */
-function draw(): void {
-  const width = app.clientWidth;
-  const height = app.clientHeight;
-  if (width === 0 || height === 0) return;
-  const pixelRatio = window.devicePixelRatio || 1;
-  canvas.width = Math.round(width * pixelRatio);
-  canvas.height = Math.round(height * pixelRatio);
-  canvas.style.width = `${width}px`;
-  canvas.style.height = `${height}px`;
-  const view = equalAspectView(scene.view, width, height);
-  renderClean(ctx, { ...scene, view }, { width, height, pixelRatio });
-}
-
-let frame = 0;
-new ResizeObserver(() => {
-  cancelAnimationFrame(frame);
-  frame = requestAnimationFrame(draw);
-}).observe(app);
-draw();
+const graph = mountGraph(graphArea, store);
+mountFunctionList(panel, store);
+mountViewRanges(panel, store, { onEqualScale: (view) => graph.fitView(view) });
