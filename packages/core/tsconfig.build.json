@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "declaration": true,
+    // Build against the other packages' emitted declarations, not their sources.
+    "customConditions": []
+  },
+  "exclude": ["src/**/*.test.ts"]
+}

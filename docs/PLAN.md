@@ -85,7 +85,7 @@ gives the same picture, in the browser and in Node.
 ### Foundation
 
 - [x] **0. Plan and context** – this file, `CLAUDE.md`, README.
-- [ ] **1. Monorepo setup** – npm workspaces, `tsconfig.base.json`, vitest, empty Vite app in `packages/app`, GitHub Actions CI (typecheck, test, build).
+- [x] **1. Monorepo setup** – npm workspaces, `tsconfig.base.json`, vitest, empty Vite app in `packages/app`, GitHub Actions CI (typecheck, test, build).
   *Done when:* `npm test` and `npm run build` pass locally and in CI.
 - [ ] **2. Pencil engine** – copy Vanbot `packages/paint` to `packages/pencil` (`@bluegraph/pencil`) with its tests and reference images; add `ORIGIN.md` with the source commit.
   *Done when:* its tests, visual tests included, pass in CI.

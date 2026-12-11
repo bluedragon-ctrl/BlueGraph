@@ -1,0 +1,24 @@
+{
+  "name": "@bluegraph/core",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scene schema, expression parsing and evaluation, sampling, analysis, 3D geometry and sections. No DOM globals.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "vitest": "^4.0.0"
+  }
+}
