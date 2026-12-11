@@ -5,8 +5,8 @@
  * that cannot be used is explained below the fields and the field goes back
  * to the current view.
  */
-import type { View } from "@bluegraph/core";
-import { DEFAULT_VIEW, isUsableView, setView } from "./scene-edit.js";
+import { DEFAULT_VIEW, type View } from "@bluegraph/core";
+import { isUsableView, setView } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 
 type Key = keyof View;

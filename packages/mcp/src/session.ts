@@ -10,21 +10,25 @@
  * No MCP or canvas code here, so the edits are easy to test.
  */
 import {
-  compileFunction,
+  addItem,
   createScene,
-  nextColor,
-  nextItemId,
-  parseInequality,
+  itemErrors,
+  newFunction,
+  newRegion,
   parseScene,
-  type Domain,
+  patchFields,
+  patchItem,
+  removeItem,
   type ExpressionError,
-  type FunctionItem,
+  type FunctionInput,
   type Item,
+  type ItemPatch,
   type Paper,
-  type RegionItem,
+  type RegionInput,
   type Scene,
-  type ShadingStyle,
 } from "@bluegraph/core";
+
+export type { FunctionInput, ItemPatch, RegionInput } from "@bluegraph/core";
 
 /** The result of an edit: a one-line summary, or the problems that stopped it. */
 export type EditResult = { ok: true; message: string; id?: string } | { ok: false; errors: string[] };
@@ -40,64 +44,11 @@ export interface ViewPatch {
   neatness?: number;
 }
 
-export interface FunctionInput {
-  expr: string;
-  id?: string;
-  color?: string;
-  domain?: Domain;
-}
-
-export interface RegionInput {
-  /** The upper (or lower) graph of a "between" region. */
-  f?: string;
-  /** The other graph; default 0 (the x-axis). */
-  g?: string;
-  /** An inequality in y instead of f and g, such as `y > 2x + 1`. */
-  inequality?: string;
-  id?: string;
-  color?: string;
-  style?: ShadingStyle;
-  tone?: number;
-  angle?: number;
-  domain?: Domain;
-}
-
-/** Fields `update_item` may change; `domain: null` removes the x-range. */
-export interface ItemPatch {
-  expr?: string;
-  f?: string;
-  g?: string;
-  inequality?: string;
-  color?: string;
-  visible?: boolean;
-  style?: ShadingStyle;
-  tone?: number;
-  angle?: number;
-  domain?: Domain | null;
-}
-
-const FUNCTION_KEYS: readonly (keyof ItemPatch)[] = ["expr", "color", "visible", "domain"];
-const REGION_KEYS: readonly (keyof ItemPatch)[] = ["f", "g", "inequality", "color", "visible", "style", "tone", "angle", "domain"];
+const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality" } as const;
 
 /** Problems with an item's expressions, one line each (empty when it compiles). */
 export function itemProblems(item: Item): string[] {
-  const out: string[] = [];
-  const check = (label: string, source: string, error: ExpressionError | null) => {
-    if (error) out.push(`${item.id}: ${label} "${source}": ${describeError(source, error)}`);
-  };
-  if (item.kind === "function") {
-    const r = compileFunction(item.expr);
-    check("expression", item.expr, r.ok ? null : r.error);
-  } else if (item.shape === "between") {
-    const f = compileFunction(item.f);
-    check("f", item.f, f.ok ? null : f.error);
-    const g = compileFunction(item.g);
-    check("g", item.g, g.ok ? null : g.error);
-  } else {
-    const r = parseInequality(item.inequality);
-    check("inequality", item.inequality, r.ok ? null : r.error);
-  }
-  return out;
+  return itemErrors(item).map(({ field, source, error }) => `${item.id}: ${LABELS[field]} "${source}": ${describeError(source, error)}`);
 }
 
 /** Problems with the expressions of all visible items. */
@@ -109,12 +60,6 @@ export function sceneProblems(scene: Scene): string[] {
 function describeError(source: string, error: ExpressionError): string {
   const part = source.slice(error.start, error.end).trim();
   return part && part !== source.trim() ? `${error.message} (at "${part}")` : error.message;
-}
-
-/** Same text, ignoring spaces: `x^2` matches `x ^ 2`. */
-function sameExpr(a: string, b: string): boolean {
-  const norm = (s: string) => s.replace(/^\s*y\s*=/, "").replace(/\s+/g, "");
-  return norm(a) === norm(b);
 }
 
 /** A short description of an item, for tool results. */
@@ -172,85 +117,37 @@ export class GraphSession {
   }
 
   addFunction(input: FunctionInput): EditResult {
-    const id = input.id ?? nextItemId(this.#scene, "f");
-    if (this.#has(id)) return { ok: false, errors: [`An item with id "${id}" already exists.`] };
-    const item: FunctionItem = {
-      id,
-      kind: "function",
-      expr: input.expr,
-      color: input.color ?? nextColor(this.#scene),
-      visible: true,
-      ...(input.domain ? { domain: input.domain } : {}),
-    };
-    const problems = itemProblems(item);
-    if (problems.length > 0) return { ok: false, errors: problems };
-    return this.#commit({ ...this.#scene, items: [...this.#scene.items, item] }, `Added ${describeItem(item)}.`, id);
+    return this.#add(newFunction(this.#scene, input));
   }
 
   addRegion(input: RegionInput): EditResult {
     const hasGraphs = input.f !== undefined || input.g !== undefined;
     if (input.inequality !== undefined && hasGraphs) return { ok: false, errors: ["Give either an inequality or f (and g), not both."] };
     if (input.inequality === undefined && input.f === undefined) return { ok: false, errors: ["Give f (the area between f and g, g defaults to 0) or an inequality such as y > 2x + 1."] };
-    const id = input.id ?? nextItemId(this.#scene, "r");
-    if (this.#has(id)) return { ok: false, errors: [`An item with id "${id}" already exists.`] };
-    const common = {
-      id,
-      kind: "region" as const,
-      color: input.color ?? this.#regionColor(input),
-      visible: true,
-      style: input.style ?? "hatch",
-      tone: input.tone ?? 0.5,
-      angle: input.angle ?? 45,
-      ...(input.domain ? { domain: input.domain } : {}),
-    };
-    const item: RegionItem =
-      input.inequality !== undefined
-        ? { ...common, shape: "inequality", inequality: input.inequality }
-        : { ...common, shape: "between", f: input.f!, g: input.g ?? "0" };
+    return this.#add(newRegion(this.#scene, input));
+  }
+
+  #add(item: Item): EditResult {
+    if (this.#has(item.id)) return { ok: false, errors: [`An item with id "${item.id}" already exists.`] };
     const problems = itemProblems(item);
     if (problems.length > 0) return { ok: false, errors: problems };
-    return this.#commit({ ...this.#scene, items: [...this.#scene.items, item] }, `Added ${describeItem(item)}.`, id);
+    return this.#commit(addItem(this.#scene, item), `Added ${describeItem(item)}.`, item.id);
   }
 
-  /** The colour of the function the region is drawn from, if there is one; else a new pencil. */
-  #regionColor(input: RegionInput): string {
-    const sources = [input.f, input.g].filter((s): s is string => s !== undefined);
-    const match = this.#scene.items.find((i) => i.kind === "function" && sources.some((s) => sameExpr(s, i.expr)));
-    return match?.color ?? nextColor(this.#scene);
-  }
-
-  /**
-   * Changes fields of one item. Giving a region an `inequality` turns it into
-   * an inequality region; giving an inequality region `f` (or `g`) turns it
-   * into a "between" region.
-   */
+  /** Changes fields of one item; a region switches its shape as `patchItem` describes. */
   updateItem(id: string, patch: ItemPatch): EditResult {
     const item = this.#scene.items.find((i) => i.id === id);
     if (!item) return { ok: false, errors: [this.#unknownId(id)] };
-    const allowed = item.kind === "function" ? FUNCTION_KEYS : REGION_KEYS;
+    const allowed = patchFields(item);
     const given = (Object.keys(patch) as (keyof ItemPatch)[]).filter((k) => patch[k] !== undefined);
     const wrong = given.filter((k) => !allowed.includes(k));
     if (wrong.length > 0) return { ok: false, errors: [`A ${item.kind} has no field ${wrong.map((k) => `"${k}"`).join(", ")}; it has ${allowed.join(", ")}.`] };
     if (given.length === 0) return { ok: false, errors: ["Nothing to change."] };
     if (patch.inequality !== undefined && (patch.f !== undefined || patch.g !== undefined)) return { ok: false, errors: ["Give either an inequality or f and g, not both."] };
-
-    let next: Record<string, unknown> = { ...item };
-    if (item.kind === "region") {
-      // Switch the shape when the patch asks for the other one.
-      if (item.shape === "between" && patch.inequality !== undefined) {
-        const { f: _f, g: _g, ...rest } = item;
-        next = { ...rest, shape: "inequality" };
-      } else if (item.shape === "inequality" && (patch.f !== undefined || patch.g !== undefined)) {
-        if (patch.f === undefined) return { ok: false, errors: [`${id} is an inequality region; give f as well to turn it into the region between f and g.`] };
-        const { inequality: _i, ...rest } = item;
-        next = { ...rest, shape: "between", g: "0" };
-      }
+    if (item.kind === "region" && item.shape === "inequality" && patch.g !== undefined && patch.f === undefined) {
+      return { ok: false, errors: [`${id} is an inequality region; give f as well to turn it into the region between f and g.`] };
     }
-    for (const key of given) {
-      if (key === "domain" && patch.domain === null) delete next.domain;
-      else next[key] = patch[key];
-    }
-    const updated = next as Item;
+    const updated = patchItem(item, patch);
     const problems = itemProblems(updated);
     if (problems.length > 0) return { ok: false, errors: problems };
     const items = this.#scene.items.map((i) => (i.id === id ? updated : i));
@@ -259,7 +156,7 @@ export class GraphSession {
 
   removeItem(id: string): EditResult {
     if (!this.#has(id)) return { ok: false, errors: [this.#unknownId(id)] };
-    return this.#commit({ ...this.#scene, items: this.#scene.items.filter((i) => i.id !== id) }, `Removed ${id}.`, id);
+    return this.#commit(removeItem(this.#scene, id), `Removed ${id}.`, id);
   }
 
   /** Replaces the whole scene (defaults are filled in). */

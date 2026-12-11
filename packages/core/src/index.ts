@@ -3,17 +3,16 @@
  * No DOM globals; runs in the browser, in workers and in Node.
  */
 
-/** Name of this package. */
-export const CORE_PACKAGE = "@bluegraph/core";
-
 export {
   BetweenRegionSchema,
   ColorSchema,
+  DEFAULT_VIEW,
   DomainSchema,
   FunctionItemSchema,
   InequalityRegionSchema,
   ItemSchema,
   PaperSchema,
+  REGION_DEFAULTS,
   RegionItemSchema,
   SceneSchema,
   ShadingStyleSchema,
@@ -64,3 +63,20 @@ export {
   type ShadeOptions,
 } from "./region.js";
 export { PENCIL_COLORS, nextColor, nextItemId } from "./naming.js";
+export {
+  addItem,
+  itemErrors,
+  newFunction,
+  newRegion,
+  patchFields,
+  patchItem,
+  removeItem,
+  sameExpr,
+  setRegionShape,
+  updateItem,
+  type FieldError,
+  type FunctionInput,
+  type ItemField,
+  type ItemPatch,
+  type RegionInput,
+} from "./edit.js";

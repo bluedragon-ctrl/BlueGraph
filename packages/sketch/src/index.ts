@@ -3,13 +3,6 @@
  * for interaction, and the pencil look: geometry → hand-drawn pencil strokes,
  * painted with @bluegraph/pencil. No DOM globals.
  */
-import { CORE_PACKAGE } from "@bluegraph/core";
-
-/** Name of this package. */
-export const SKETCH_PACKAGE = "@bluegraph/sketch";
-
-/** The workspace packages this one builds on. */
-export const SKETCH_DEPENDS_ON: readonly string[] = [CORE_PACKAGE];
 
 export {
   DEFAULT_CLEAN_THEME,
