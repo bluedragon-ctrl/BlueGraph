@@ -118,7 +118,7 @@ axes have the same scale.
 
 - [x] **8. MCP server** – `packages/mcp`: headless render with `@napi-rs/canvas`, scene tools from the list above, `get_graph` returns PNG; `.mcp.json` for Claude Code; `npm run mcp-config` for Claude Desktop; smoke test.
   *Done when:* in Claude Code, "shade the area between x^2 and x+2" produces a correct picture.
-- [ ] **9. Live view** – the MCP server serves the app and pushes scene changes (SSE or WebSocket); edits made in the browser go back to the server so Claude sees them in `get_graph`.
+- [x] **9. Live view** – the MCP server serves the app and pushes scene changes (SSE or WebSocket); edits made in the browser go back to the server so Claude sees them in `get_graph`.
   The connection is optional: without a server (e.g. the GitHub Pages copy) the app keeps working on its own.
   *Done when:* the browser updates while Claude works, and Claude sees the user's edits.
 

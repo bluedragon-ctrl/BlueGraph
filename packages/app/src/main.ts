@@ -1,6 +1,7 @@
 import { mountFunctionList } from "./function-list.js";
 import { mountGraph } from "./graph.js";
 import { exampleScene } from "./example.js";
+import { connectLive } from "./live.js";
 import { mountLookControls } from "./look-controls.js";
 import { mountRegionList } from "./region-list.js";
 import { startPencilWorker } from "./pencil-client.js";
@@ -28,6 +29,9 @@ mountLookControls(panel, store, {
     if (png) download(png, "bluegraph.png");
   },
 });
+
+// Optional: when served by the MCP server, follow its scene (and send edits back).
+void connectLive(store);
 
 function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);
