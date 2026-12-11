@@ -13,7 +13,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bluegraph/core": "*"
+    "@bluegraph/core": "*",
+    "@bluegraph/sketch": "*"
   },
   "devDependencies": {
     "vite": "^8.0.0",

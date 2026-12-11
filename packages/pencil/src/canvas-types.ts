@@ -44,3 +44,21 @@ export interface CanvasLike {
 
 /** Creates a new off-screen canvas of the given size. */
 export type CanvasFactory = (width: number, height: number) => CanvasLike;
+
+/**
+ * A 2D context that can also draw vector paths, as used by BlueGraph's clean
+ * (vector) renderer. Satisfied by the browser's CanvasRenderingContext2D and
+ * OffscreenCanvasRenderingContext2D and by @napi-rs/canvas.
+ */
+export interface VectorContext2DLike extends Context2DLike {
+  strokeStyle: unknown;
+  lineWidth: number;
+  lineCap: string;
+  lineJoin: string;
+  beginPath(): void;
+  closePath(): void;
+  moveTo(x: number, y: number): void;
+  lineTo(x: number, y: number): void;
+  stroke(): void;
+  fill(): void;
+}
