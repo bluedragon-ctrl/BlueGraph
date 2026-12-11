@@ -14,7 +14,8 @@
  * too while the scene changes (dragging, zooming, typing), and once things are
  * quiet for a moment asks the pencil worker for the pencil picture, which then
  * fades in over the clean one. Any change hides it again at once. 3D graphs
- * have no pencil look yet (step 13): they stay clean.
+ * work the same way: the clean box turns while the student drags, the pencil
+ * picture comes when they let go.
  */
 import { renderClean } from "@bluegraph/sketch";
 import { IdleTimer } from "./idle-timer.js";
@@ -82,9 +83,9 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     if (state !== "drawing") overlay.classList.remove("is-replaying");
   }
 
-  /** Whether the pencil picture is wanted: the pencil look, a worker, a size, and a 2D scene. */
+  /** Whether the pencil picture is wanted: the pencil look, a worker and a size. */
   function pencilWanted(): boolean {
-    return look === "pencil" && pencil !== null && width > 0 && height > 0 && store.scene.dimension === "2d";
+    return look === "pencil" && pencil !== null && width > 0 && height > 0;
   }
 
   /** The scene or the size changed: show the clean drawing and start over with the pencil one. */
@@ -304,7 +305,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     async exportPng() {
       if (width === 0 || height === 0) return null;
       const size = { width, height, pixelRatio: EXPORT_PIXEL_RATIO };
-      if (look === "pencil" && pencil && !is3d()) {
+      if (look === "pencil" && pencil) {
         const result = await pencil.render(store.scene, size, "export");
         if (result?.png) return result.png;
       }

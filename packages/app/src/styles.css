@@ -468,11 +468,6 @@ select {
   opacity: 0.6;
 }
 
-.look-note {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
-}
 
 /* --- 2D / 3D: the switch, and the sections of one dimension --- */
 

@@ -127,6 +127,47 @@ const CASES: Case[] = [
       ],
     },
   },
+  // 3D: a saddle (crosshatch where dark), a hemisphere in a loose sketch (one layer of hatching), a bowl with a smudged tone on plain paper.
+  {
+    name: "pencil-surface",
+    width: 420,
+    height: 350,
+    scene: {
+      dimension: "3d",
+      neatness: 0.7,
+      box: { xMin: -3, xMax: 3, yMin: -3, yMax: 3, zMin: -4, zMax: 4 },
+      items: [{ id: "saddle", kind: "surface", expr: "x^2 - y^2", color: "#1f5fbf" }],
+    },
+  },
+  {
+    name: "pencil-surface-hatch",
+    width: 420,
+    height: 350,
+    scene: {
+      dimension: "3d",
+      neatness: 0.2,
+      camera: { azimuth: -50, elevation: 35, zoom: 1 },
+      box: { xMin: -3, xMax: 3, yMin: -3, yMax: 3, zMin: 0, zMax: 3 },
+      items: [{ id: "dome", kind: "surface", expr: "sqrt(9 - x^2 - y^2)", color: "#c0392b", style: "hatch" }],
+    },
+  },
+  {
+    name: "pencil-surface-smudge",
+    width: 420,
+    height: 350,
+    scene: {
+      dimension: "3d",
+      paper: "plain",
+      grid: false,
+      neatness: 0.9,
+      camera: { azimuth: 120, elevation: 20, zoom: 1 },
+      box: { xMin: -3, xMax: 3, yMin: -3, yMax: 3, zMin: -1, zMax: 4 },
+      items: [
+        { id: "bowl", kind: "surface", expr: "(x^2 + y^2)/3 - 1", color: "#2e8b57", style: "smudge" },
+        { id: "wave", kind: "surface", expr: "2 + sin(2x)/2", color: "#7d3c98" },
+      ],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {

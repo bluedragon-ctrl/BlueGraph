@@ -27,10 +27,11 @@ describe("renderScene", () => {
     }
   });
 
-  it("draws 3D scenes clean, 720 × 600 by default", () => {
-    const scene = { ...createScene("3d"), items: [{ id: "s", kind: "surface" as const, expr: "x*y/5", color: "#1f5fbf", visible: true }] };
+  it("draws 3D scenes in pencil or clean, 720 × 600 by default", () => {
+    const scene = { ...createScene("3d"), items: [{ id: "s", kind: "surface" as const, expr: "x*y/5", color: "#1f5fbf", style: "crosshatch" as const, visible: true }] };
     const image = renderScene(scene);
-    expect([image.width, image.height, image.look]).toEqual([720, 600, "clean"]);
+    expect([image.width, image.height, image.look]).toEqual([720, 600, "pencil"]);
+    expect(renderScene(scene, { look: "clean" }).look).toBe("clean");
     expect(imageSize3D(300)).toEqual({ width: 300, height: 250 });
   });
 });

@@ -81,10 +81,53 @@ interface Size {
   pixelRatio: number;
 }
 
+/** A straight line on the screen. */
+export type ScreenLine = readonly [Projected, Projected];
+
+/** A text of the box (tick number or axis name): top-left corner, width and height. */
+export interface BoxLabel {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  size: number;
+}
+
+/** Where the clean and the pencil look draw the box of a 3D scene. Depths are those of `Projection`. */
+export interface BoxLayout {
+  projection: Projection;
+  /** Lines at the ticks on the three walls at the back. */
+  grid: ScreenLine[];
+  /** Edges of the box: those behind the surfaces, and those in front of them. */
+  back: ScreenLine[];
+  front: ScreenLine[];
+  /** Short marks across the labelled edges, and the numbers and names beside them. */
+  tickMarks: ScreenLine[];
+  labels: BoxLabel[];
+}
+
+/** The box of `scene` on a `width × height` picture: edges, wall grid, ticks and labels (each part only if the scene shows it). */
+export function boxLayout(scene: Scene, width: number, height: number): BoxLayout {
+  const p = createProjection(scene.box, scene.camera, width, height);
+  const isBack = ([axis, sign]: [Axis, number]) => sign * p.toViewer[axis] < 0;
+  const ticks = axisTicks(p);
+  const edgeLine = (e: Edge): ScreenLine => [p.projectNormalized(e.from), p.projectNormalized(e.to)];
+  const front = EDGES.filter((e) => !isBack(e.faces[0]) && !isBack(e.faces[1]));
+  const labelled = scene.axes ? axisLabels(p, { width, height }, ticks, isBack) : { tickMarks: [], labels: [] };
+  return {
+    projection: p,
+    grid: scene.grid ? wallGridLines(p, ticks, isBack) : [],
+    back: scene.axes ? EDGES.filter((e) => !front.includes(e)).map(edgeLine) : [],
+    front: scene.axes ? front.map(edgeLine) : [],
+    ...labelled,
+  };
+}
+
 /** Draws a 3D scene onto `ctx`; the caller has resolved the theme. */
 export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, theme: CleanTheme): CleanRenderResult {
   const { width, height, pixelRatio } = size;
-  const p = createProjection(scene.box, scene.camera, width, height);
+  const box = boxLayout(scene, width, height);
+  const p = box.projection;
   const params = sceneParams(scene);
 
   ctx.save();
@@ -96,17 +139,10 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
 
-  /** A face is at the back when its outward normal points away from the viewer. */
-  const isBack = ([axis, sign]: [Axis, number]) => sign * p.toViewer[axis] < 0;
-  const ticks = axisTicks(p);
-
-  if (scene.grid) drawWallGrid(ctx, p, ticks, isBack, theme);
+  strokeGrid(ctx, box.grid, theme);
 
   // Edges behind the surfaces, and the outline of the box.
-  const front = EDGES.filter((e) => !isBack(e.faces[0]) && !isBack(e.faces[1]));
-  if (scene.axes) {
-    strokeEdges(ctx, p, EDGES.filter((e) => !front.includes(e)), theme.axis, 0.9, 1);
-  }
+  strokeLines(ctx, box.back, theme.axis, 0.9, 1);
 
   const errors: ItemError[] = [];
   const patches: Patch[] = [];
@@ -123,11 +159,9 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
   }
   drawPatches(ctx, patches);
 
-  if (scene.axes) {
-    // Edges in front of the surfaces stay light, so the surface shows through.
-    strokeEdges(ctx, p, front, theme.axis, 0.7, 0.35);
-    drawAxisLabels(ctx, p, size, ticks, isBack, theme);
-  }
+  // Edges in front of the surfaces stay light, so the surface shows through.
+  strokeLines(ctx, box.front, theme.axis, 0.7, 0.35);
+  drawAxisLabels(ctx, box, theme);
   ctx.restore();
   return { errors };
 }
@@ -136,7 +170,7 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
 const surfaceCache = new Map<string, SurfaceGeometry>();
 const SURFACE_CACHE_SIZE = 16;
 
-function cachedSurface(item: SurfaceItem, box: Box, params: Params): SurfaceGeometry {
+export function cachedSurface(item: SurfaceItem, box: Box, params: Params): SurfaceGeometry {
   const key = JSON.stringify([item.expr, box, params]);
   let geometry = surfaceCache.get(key);
   if (geometry) {
@@ -175,9 +209,9 @@ function toNormalized(box: Box, axis: Axis, value: number): number {
   return ((value - min) / (max - min)) * 2 - 1;
 }
 
-/** Faint lines at the ticks on the three walls at the back. */
-function drawWallGrid(ctx: VectorContext2DLike, p: Projection, ticks: (TickStep | null)[], isBack: (face: [Axis, number]) => boolean, theme: CleanTheme): void {
-  ctx.beginPath();
+/** Lines at the ticks on the three walls at the back. */
+function wallGridLines(p: Projection, ticks: (TickStep | null)[], isBack: (face: [Axis, number]) => boolean): ScreenLine[] {
+  const out: ScreenLine[] = [];
   for (const axis of [0, 1, 2] as const) {
     for (const sign of [-1, 1]) {
       if (!isBack([axis, sign])) continue;
@@ -196,11 +230,17 @@ function drawWallGrid(ctx: VectorContext2DLike, p: Projection, ticks: (TickStep 
           const bEnd = [...a];
           a[across] = -1;
           bEnd[across] = 1;
-          line(ctx, p.projectNormalized(a as unknown as Vec3), p.projectNormalized(bEnd as unknown as Vec3));
+          out.push([p.projectNormalized(a as unknown as Vec3), p.projectNormalized(bEnd as unknown as Vec3)]);
         }
       }
     }
   }
+  return out;
+}
+
+function strokeGrid(ctx: VectorContext2DLike, lines: ScreenLine[], theme: CleanTheme): void {
+  ctx.beginPath();
+  for (const [a, b] of lines) line(ctx, a, b);
   ctx.strokeStyle = theme.gridMajor;
   ctx.lineWidth = 0.8;
   ctx.stroke();
@@ -211,10 +251,10 @@ function line(ctx: VectorContext2DLike, a: Projected, b: Projected): void {
   ctx.lineTo(b[0], b[1]);
 }
 
-function strokeEdges(ctx: VectorContext2DLike, p: Projection, edges: Edge[], color: string, width: number, alpha: number): void {
-  if (edges.length === 0) return;
+function strokeLines(ctx: VectorContext2DLike, lines: ScreenLine[], color: string, width: number, alpha: number): void {
+  if (lines.length === 0) return;
   ctx.beginPath();
-  for (const e of edges) line(ctx, p.projectNormalized(e.from), p.projectNormalized(e.to));
+  for (const [a, b] of lines) line(ctx, a, b);
   ctx.globalAlpha = alpha;
   ctx.strokeStyle = color;
   ctx.lineWidth = width;
@@ -230,7 +270,7 @@ interface Patch {
 }
 
 /** Light from the upper left, a little in front; patches facing it are brightest. */
-function lightDirection(p: Projection): Vec3 {
+export function lightDirection(p: Projection): Vec3 {
   const { right, up, toViewer } = p;
   return normalizeVector([0.75 * up[0] - 0.35 * right[0] + 0.55 * toViewer[0], 0.75 * up[1] - 0.35 * right[1] + 0.55 * toViewer[1], 0.75 * up[2] - 0.35 * right[2] + 0.55 * toViewer[2]]);
 }
@@ -251,7 +291,7 @@ function shadePatch(p: Projection, light: Vec3, corners: Vec3[], rgb: [number, n
 }
 
 /** The normal of a (possibly not flat) polygon, by Newell's method. */
-function newellNormal(points: Vec3[]): Vec3 {
+export function newellNormal(points: Vec3[]): Vec3 {
   let nx = 0;
   let ny = 0;
   let nz = 0;
@@ -285,17 +325,8 @@ function drawPatches(ctx: VectorContext2DLike, patches: Patch[]): void {
   ctx.lineJoin = "round";
 }
 
-interface Placed {
-  text: string;
-  /** Top-left corner, width and height. */
-  x: number;
-  y: number;
-  w: number;
-  size: number;
-}
-
 /** Whether two labels come closer than `gap` pixels. */
-function overlaps(a: Placed, b: Placed, gap = 8): boolean {
+function overlaps(a: BoxLabel, b: BoxLabel, gap = 8): boolean {
   return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.size + gap && b.y < a.y + a.size + gap;
 }
 
@@ -306,7 +337,7 @@ function overlaps(a: Placed, b: Placed, gap = 8): boolean {
  * then the numbers would run into each other, so z goes to another edge.
  * Numbers sit outside the box, away from its middle.
  */
-function drawAxisLabels(ctx: VectorContext2DLike, p: Projection, size: { width: number; height: number }, ticks: (TickStep | null)[], isBack: (face: [Axis, number]) => boolean, theme: CleanTheme): void {
+function axisLabels(p: Projection, size: { width: number; height: number }, ticks: (TickStep | null)[], isBack: (face: [Axis, number]) => boolean): { tickMarks: ScreenLine[]; labels: BoxLabel[] } {
   const centre = p.projectNormalized([0, 0, 0]);
   const outline = EDGES.filter((e) => isBack(e.faces[0]) !== isBack(e.faces[1]));
   const mid = (e: Edge) => {
@@ -329,8 +360,8 @@ function drawAxisLabels(ctx: VectorContext2DLike, p: Projection, size: { width: 
   const stacks = (e: Edge, other: Edge | null) => other !== null && upright(other) && touches(e, other);
   const zEdge = leftmost(zEdges.filter((e) => !stacks(e, xEdge) && !stacks(e, yEdge))) ?? leftmost(zEdges);
 
-  const texts: Placed[] = [];
-  ctx.beginPath();
+  const texts: BoxLabel[] = [];
+  const tickMarks: ScreenLine[] = [];
   for (const [axis, edge] of [[0, xEdge], [1, yEdge], [2, zEdge]] as const) {
     const tick = ticks[axis];
     if (!tick || !edge) continue;
@@ -349,8 +380,7 @@ function drawAxisLabels(ctx: VectorContext2DLike, p: Projection, size: { width: 
     for (const v of tickValues(min, max, tick.step)) {
       const t = (toNormalized(p.box, axis, v) + 1) / 2;
       const at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as const;
-      ctx.moveTo(at[0], at[1]);
-      ctx.lineTo(at[0] + out[0] * TICK, at[1] + out[1] * TICK);
+      tickMarks.push([[at[0], at[1], 0], [at[0] + out[0] * TICK, at[1] + out[1] * TICK, 0]]);
       const text = formatTick(v, tick);
       const placed = placeOutside(text, FONT, at, out, LABEL_GAP);
       reach = Math.max(reach, placed.reach);
@@ -363,12 +393,19 @@ function drawAxisLabels(ctx: VectorContext2DLike, p: Projection, size: { width: 
     name.y = Math.min(size.height - name.size - 2, Math.max(2, name.y));
     texts.push(name);
   }
+  return { tickMarks, labels: texts };
+}
+
+/** Draws the tick marks and the numbers and names of `box`. */
+function drawAxisLabels(ctx: VectorContext2DLike, box: BoxLayout, theme: CleanTheme): void {
+  ctx.beginPath();
+  for (const [a, b] of box.tickMarks) line(ctx, a, b);
   ctx.strokeStyle = theme.axis;
   ctx.lineWidth = 1;
   ctx.stroke();
 
   ctx.beginPath();
-  for (const label of texts) {
+  for (const label of box.labels) {
     for (const stroke of textStrokes(label.text, label.x, label.y, label.size)) {
       stroke.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     }
@@ -386,7 +423,7 @@ function drawAxisLabels(ctx: VectorContext2DLike, p: Projection, size: { width: 
  * (measured to the nearest side of the text). `reach` is how far the text
  * extends along `out`.
  */
-function placeOutside(text: string, size: number, at: readonly [number, number], out: readonly [number, number], gap: number): { label: Placed; reach: number } {
+function placeOutside(text: string, size: number, at: readonly [number, number], out: readonly [number, number], gap: number): { label: BoxLabel; reach: number } {
   const w = textWidth(text) * size;
   const extent = Math.abs(out[0]) * (w / 2) + Math.abs(out[1]) * (size / 2);
   const cx = at[0] + out[0] * (gap + extent);

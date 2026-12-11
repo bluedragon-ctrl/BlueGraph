@@ -5,7 +5,7 @@ import { createScene, parseScene, type Box, type SurfaceItem } from "./scene.js"
 import { compileSurface, createProjection, dot, orbitCamera, sampleSurface, surfaceGeometry, surfacePatches, zoomCamera } from "./space.js";
 
 const BOX: Box = { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -5, zMax: 5 };
-const surface = (expr: string): SurfaceItem => ({ id: "s1", kind: "surface", expr, color: "#1f5fbf", visible: true });
+const surface = (expr: string): SurfaceItem => ({ id: "s1", kind: "surface", expr, color: "#1f5fbf", style: "crosshatch", visible: true });
 
 describe("3D scenes", () => {
   it("fill in the box and the camera", () => {
@@ -56,7 +56,7 @@ describe("surface expressions", () => {
 
   it("new surfaces get the next id and pencil", () => {
     const scene = createScene("3d");
-    expect(newSurface(scene, { expr: "x*y" })).toEqual({ id: "s1", kind: "surface", expr: "x*y", color: "#1f5fbf", visible: true });
+    expect(newSurface(scene, { expr: "x*y" })).toEqual({ id: "s1", kind: "surface", expr: "x*y", color: "#1f5fbf", style: "crosshatch", visible: true });
   });
 });
 

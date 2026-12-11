@@ -109,11 +109,11 @@ describe("graph", () => {
     expect(render.mock.calls[0]![1]).toMatchObject({ width: 600, height: 300 });
   });
 
-  it("turns a 3D graph when dragged, zooms it with the wheel and keeps it clean", async () => {
+  it("turns a 3D graph when dragged, zooms it with the wheel, and draws it in pencil once it is still", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     canvas().setPointerCapture = () => {};
     store.set({ ...createScene("3d"), seed: store.scene.seed });
-    expect(container.dataset.pencil).toBe("off");
+    expect(container.dataset.pencil).toBe("waiting");
     expect(canvas().getAttribute("aria-label")).toMatch(/^3D graph/);
     const view = store.scene.view;
     const pointer = (type: string, x: number, y: number) =>
@@ -127,7 +127,10 @@ describe("graph", () => {
     expect(store.scene.view).toBe(view);
     canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: -200, clientX: 10, clientY: 10, bubbles: true, cancelable: true }));
     expect(store.scene.camera.zoom).toBeGreaterThan(1);
-    await vi.advanceTimersByTimeAsync(50);
+    // Every turn of the box starts the wait over; once it is still, one pencil picture is asked for.
     expect(render).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(50);
+    expect(render).toHaveBeenCalledTimes(1);
+    expect(render.mock.calls[0]![0]).toMatchObject({ dimension: "3d" });
   });
 });
