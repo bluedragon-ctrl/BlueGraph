@@ -3,9 +3,6 @@
  * No DOM globals; runs in the browser, in workers and in Node.
  */
 
-/** Name of this package. */
-export const CORE_PACKAGE = "@bluegraph/core";
-
 export {
   BetweenRegionSchema,
   ColorSchema,
