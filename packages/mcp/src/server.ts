@@ -78,8 +78,18 @@ function edited(session: GraphSession, result: EditResult): CallToolResult {
 }
 
 /** Creates the server with its tools; `session` holds the scene (a new empty one by default). */
-export function createServer(session: GraphSession = new GraphSession()): McpServer {
+export function createServer(session: GraphSession = new GraphSession(), liveUrl?: () => string): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
+
+  server.registerTool(
+    "live_view",
+    {
+      title: "Live view",
+      description: "Returns the address of the live view: open it in a browser to watch the graph while you edit it. Edits the student makes there are visible to get_graph.",
+      annotations: { readOnlyHint: true },
+    },
+    async () => (liveUrl ? text(`Live view: ${liveUrl()}\nIt updates while you edit the graph, and the student's changes in it show up in get_graph.`) : failure(["The live view is not running."])),
+  );
 
   server.registerTool(
     "new_graph",
