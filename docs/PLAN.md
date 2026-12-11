@@ -13,7 +13,7 @@ that finishes the step.
 
 | Topic | Decision |
 |---|---|
-| UI language | English. Expressions use English notation: decimal point (`2.5`), `tan`, `cot`, `ln`, `log`, `sqrt`, `abs`, `^`. |
+| UI language | English. Expressions use English notation: decimal point (`2.5`), `tan`, `cot`, `ln` (natural), `log` (base 10; `log(x, b)` for base b), `sqrt`, `abs`, `^`, implicit multiplication (`2x`). Radians. |
 | Claude control | Local MCP server over stdio (Claude Desktop / Claude Code), like Vanbot. The browser shows the graph live while Claude works. No hosting, no API key. |
 | Main users | Students exploring live: sliders, zoom, pan, orbit, "being drawn" animation come before print or export features. |
 | 2D | Functions `y = f(x)`, shaded regions, points, labels, tangents, parameters; later implicit, parametric and polar curves. |
@@ -92,7 +92,7 @@ gives the same picture, in the browser and in Node.
 
 ### 2D graphs
 
-- [ ] **3. Core maths** – scene schema (zod), mathjs-based parsing with friendly errors, adaptive sampling with break and domain-gap detection, world ↔ screen transform.
+- [x] **3. Core maths** – scene schema (zod), mathjs-based parsing with friendly errors, adaptive sampling with break and domain-gap detection, world ↔ screen transform.
   *Done when:* unit tests cover `x^2`, `1/x`, `tan(x)`, `sqrt(x)`, `ln(x)`, `sin(50x)`, invalid input.
 - [ ] **4. Clean 2D renderer** – axes, ticks, numbers, grid, functions on a canvas; the app shows a fixed example scene.
   *Done when:* reference image test and a screenshot.
