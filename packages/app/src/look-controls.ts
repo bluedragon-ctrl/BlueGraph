@@ -3,7 +3,8 @@
  * the neatness slider (loose sketch … ruler-precise) and "Save PNG".
  *
  * Paper and neatness are part of the scene; the look is a viewing choice of
- * this browser and lives in the graph.
+ * this browser and lives in the graph. 3D graphs are always clean for now, so
+ * in 3D the switch is disabled and a note says why.
  */
 import type { Paper } from "@bluegraph/core";
 import type { Look } from "./graph.js";
@@ -57,9 +58,18 @@ export function mountLookControls(container: HTMLElement, store: SceneStore, opt
   });
   let current = options.look;
   function showLook(): void {
-    for (const b of lookButtons) b.setAttribute("aria-checked", String(b.dataset.look === current));
-    pencilOnly.hidden = current !== "pencil";
+    const flat = store.scene.dimension === "2d";
+    for (const b of lookButtons) {
+      b.setAttribute("aria-checked", String(flat ? b.dataset.look === current : b.dataset.look === "clean"));
+      b.disabled = !flat;
+    }
+    pencilOnly.hidden = !flat || current !== "pencil";
+    note.hidden = flat;
   }
+
+  const note = doc.createElement("p");
+  note.className = "look-note";
+  note.textContent = "3D graphs are drawn clean for now; their pencil look is coming.";
 
   // Settings that only the pencil look shows.
   const pencilOnly = doc.createElement("div");
@@ -124,7 +134,7 @@ export function mountLookControls(container: HTMLElement, store: SceneStore, opt
     });
   });
 
-  section.append(looks, pencilOnly, save);
+  section.append(looks, note, pencilOnly, save);
   container.append(section);
 
   function showScene(): void {
@@ -138,6 +148,7 @@ export function mountLookControls(container: HTMLElement, store: SceneStore, opt
   showScene();
   const unsubscribe = store.subscribe((scene, previous) => {
     if (scene.paper !== previous.paper || scene.neatness !== previous.neatness) showScene();
+    if (scene.dimension !== previous.dimension) showLook();
   });
   return () => {
     unsubscribe();

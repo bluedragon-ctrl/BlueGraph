@@ -1,8 +1,8 @@
 /**
- * Pan and zoom maths for pointer gestures, in screen pixels. Pure functions:
- * the DOM wiring is in `graph.ts`.
+ * Pan and zoom maths for pointer gestures, in screen pixels (2D), and orbit
+ * and zoom of the camera (3D). Pure functions: the DOM wiring is in `graph.ts`.
  */
-import { createViewTransform, panView, zoomView, type ViewRange } from "@bluegraph/core";
+import { ORBIT_DEGREES_PER_PIXEL, createViewTransform, orbitCamera, panView, zoomCamera, zoomView, type Camera, type ViewRange } from "@bluegraph/core";
 
 export type Point = readonly [number, number];
 
@@ -49,4 +49,20 @@ export function resizeView(view: ViewRange, w0: number, h0: number, w1: number, 
   const hw = ((view.xMax - view.xMin) * (w1 / w0)) / 2;
   const hh = ((view.yMax - view.yMin) * (h1 / h0)) / 2;
   return { xMin: cx - hw, xMax: cx + hw, yMin: cy - hh, yMax: cy + hh };
+}
+
+/**
+ * The camera after dragging from screen point `from` to `to`: the box turns
+ * with the pointer (dragging right turns its front to the right, dragging
+ * down tips its top towards the viewer).
+ */
+export function orbitDrag(camera: Camera, from: Point, to: Point): Camera {
+  return orbitCamera(camera, -(to[0] - from[0]) * ORBIT_DEGREES_PER_PIXEL, (to[1] - from[1]) * ORBIT_DEGREES_PER_PIXEL);
+}
+
+/** The camera after a two-finger gesture moves the fingers from `a0`, `b0` to `a1`, `b1`: zoom by the change in distance. */
+export function pinchCamera(camera: Camera, a0: Point, b0: Point, a1: Point, b1: Point): Camera {
+  const d0 = Math.hypot(b0[0] - a0[0], b0[1] - a0[1]);
+  const d1 = Math.hypot(b1[0] - a1[0], b1[1] - a1[1]);
+  return d0 > 0 && d1 > 0 ? zoomCamera(camera, d1 / d0) : camera;
 }

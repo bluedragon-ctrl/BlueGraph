@@ -10,6 +10,7 @@
 import { compileFunction, evaluateConstant, type ExpressionError, type Params } from "./expression.js";
 import { curveFieldErrors, type CurveField } from "./curves.js";
 import { parseInequality } from "./inequality.js";
+import { compileSurface } from "./space.js";
 import { nextColor, nextItemId, nextParameterName } from "./naming.js";
 import type { RegionField } from "./region.js";
 import {
@@ -28,6 +29,7 @@ import {
   type RegionItem,
   type Scene,
   type ShadingStyle,
+  type SurfaceItem,
   type TangentItem,
 } from "./scene.js";
 
@@ -76,6 +78,7 @@ const TANGENT_FIELDS = ["f", "at", "color", "visible"] as const;
 const IMPLICIT_FIELDS = ["equation", "color", "visible"] as const;
 const PARAMETRIC_FIELDS = ["x", "y", "tMin", "tMax", "color", "visible"] as const;
 const POLAR_FIELDS = ["r", "tMin", "tMax", "color", "visible"] as const;
+const SURFACE_FIELDS = ["expr", "color", "visible"] as const;
 
 /** The patch fields an item takes. A region takes f, g and inequality whatever its shape (see `patchItem`). */
 export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
@@ -98,6 +101,8 @@ export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
       return PARAMETRIC_FIELDS;
     case "polar":
       return POLAR_FIELDS;
+    case "surface":
+      return SURFACE_FIELDS;
   }
 }
 
@@ -308,6 +313,18 @@ export function newPolar(scene: Scene, input: PolarInput = {}): PolarItem {
   };
 }
 
+export interface SurfaceInput {
+  /** z as an expression in x and y, e.g. `x^2 - y^2`. */
+  expr?: string;
+  id?: string;
+  color?: string;
+}
+
+/** A new surface z = f(x, y) of a 3D scene. */
+export function newSurface(scene: Scene, input: SurfaceInput = {}): SurfaceItem {
+  return { id: input.id ?? nextItemId(scene, "s"), kind: "surface", expr: input.expr ?? "", color: input.color ?? nextColor(scene), visible: true };
+}
+
 /** Same expression text, ignoring spaces and a leading `y =`: `x^2` matches `y = x ^ 2`. */
 export function sameExpr(a: string, b: string): boolean {
   const norm = (s: string) => s.replace(/^\s*y\s*=/, "").replace(/\s+/g, "");
@@ -418,6 +435,7 @@ export function itemErrors(item: Item, params: Params = {}): FieldError[] {
   const fields: [ItemField, string][] = (() => {
     switch (item.kind) {
       case "function":
+      case "surface":
         return [["expr", item.expr]];
       case "region":
         return item.shape === "between" ? [["f", item.f], ["g", item.g]] : [["inequality", item.inequality]];
@@ -435,7 +453,10 @@ export function itemErrors(item: Item, params: Params = {}): FieldError[] {
         ? parseInequality(source, params)
         : field === "x" || field === "y" || field === "at"
           ? evaluateConstant(source, params)
-          : compileFunction(source, params);
+          : item.kind === "surface"
+            ? compileSurface(source, params)
+            : compileFunction(source, params);
     return r.ok ? [] : [{ field, source, error: r.error }];
   });
 }
+

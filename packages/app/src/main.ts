@@ -1,10 +1,12 @@
 import { mountAnalysisPanel } from "./analysis-panel.js";
 import { mountLabelList, mountPointList, mountTangentList } from "./annotation-lists.js";
 import { mountImplicitList, mountParametricList, mountPolarList } from "./curve-lists.js";
-import { mountFunctionList } from "./function-list.js";
+import { mountBoxRanges } from "./box-ranges.js";
+import { mountDimensionSwitch } from "./dimension-switch.js";
+import { mountFunctionList, mountSurfaceList } from "./function-list.js";
 import { mountParameterList } from "./parameter-list.js";
 import { mountGraph } from "./graph.js";
-import { exampleScene } from "./example.js";
+import { example3dScene, exampleScene } from "./example.js";
 import { connectLive } from "./live.js";
 import { mountLookControls } from "./look-controls.js";
 import { mountRegionList } from "./region-list.js";
@@ -22,17 +24,33 @@ const graphArea = document.querySelector<HTMLElement>("#graph")!;
 
 const pencil = startPencilWorker();
 const graph = mountGraph(graphArea, store, { pencil, look: pencil ? "pencil" : "clean" });
+mountDimensionSwitch(panel, store, { fresh: (dimension) => (dimension === "3d" ? example3dScene() : exampleScene()) });
 mountParameterList(panel, store);
-mountFunctionList(panel, store);
-mountImplicitList(panel, store);
-mountParametricList(panel, store);
-mountPolarList(panel, store);
-mountRegionList(panel, store);
-mountPointList(panel, store);
-mountTangentList(panel, store);
-mountLabelList(panel, store);
-mountAnalysisPanel(panel, store);
-mountViewRanges(panel, store, { onEqualScale: (view) => graph.fitView(view) });
+
+// The lists and view settings of each dimension; only the scene's dimension is shown.
+const flat = panelGroup("2d");
+mountFunctionList(flat, store);
+mountImplicitList(flat, store);
+mountParametricList(flat, store);
+mountPolarList(flat, store);
+mountRegionList(flat, store);
+mountPointList(flat, store);
+mountTangentList(flat, store);
+mountLabelList(flat, store);
+mountAnalysisPanel(flat, store);
+mountViewRanges(flat, store, { onEqualScale: (view) => graph.fitView(view) });
+const space = panelGroup("3d");
+mountSurfaceList(space, store);
+mountBoxRanges(space, store);
+const showGroups = () => {
+  flat.hidden = store.scene.dimension !== "2d";
+  space.hidden = store.scene.dimension !== "3d";
+};
+showGroups();
+store.subscribe((scene, previous) => {
+  if (scene.dimension !== previous.dimension) showGroups();
+});
+
 mountLookControls(panel, store, {
   look: graph.look,
   onLookChange: (look) => graph.setLook(look),
@@ -45,6 +63,14 @@ mountLookControls(panel, store, {
 
 // Optional: when served by the MCP server, follow its scene (and send edits back).
 void connectLive(store);
+
+function panelGroup(dimension: "2d" | "3d"): HTMLElement {
+  const group = document.createElement("div");
+  group.className = "panel-group";
+  group.dataset.dimension = dimension;
+  panel.append(group);
+  return group;
+}
 
 function download(blob: Blob, name: string): void {
   const url = URL.createObjectURL(blob);

@@ -84,6 +84,47 @@ const CASES: Case[] = [
       ],
     },
   },
+  // 3D: a saddle with a parameter, cut by the top and bottom of the box; grid on the back walls.
+  {
+    name: "surface",
+    width: 360,
+    height: 300,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -3, xMax: 3, yMin: -3, yMax: 3, zMin: -4, zMax: 4 },
+      items: [
+        { id: "a", kind: "parameter", name: "a", value: 0.6 },
+        { id: "saddle", kind: "surface", expr: "a*(x^2 - y^2)", color: "#1f5fbf" },
+        { id: "broken", kind: "surface", expr: "x*", color: "#000000" },
+      ],
+    },
+  },
+  // 3D from below and turned, on a dense screen: the underside is paler; a hemisphere leaves out the undefined cells.
+  {
+    name: "surface-below-2x",
+    width: 220,
+    height: 180,
+    pixelRatio: 2,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -2, xMax: 2, yMin: -2, yMax: 2, zMin: -1, zMax: 2 },
+      camera: { azimuth: -120, elevation: -20 },
+      items: [{ id: "dome", kind: "surface", expr: "sqrt(3 - x^2 - y^2)", color: "#c0392b" }],
+    },
+  },
+  // 3D seen almost along the x-axis: the x numbers run upright on the left, so the z numbers move to the right edge.
+  {
+    name: "surface-along-x",
+    width: 300,
+    height: 260,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -2, zMax: 4 },
+      camera: { azimuth: -2, elevation: 25 },
+      grid: false,
+      items: [{ id: "bowl", kind: "surface", expr: "4 - (x^2 + y^2)/4", color: "#2e8b57" }],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {
@@ -104,6 +145,7 @@ describe("clean renderer visual regression", () => {
   it("reports invalid expressions of visible items only", () => {
     expect(render(CASES.find((c) => c.name === "breaks-no-grid")!).errors).toEqual(["broken"]);
     expect(render(CASES.find((c) => c.name === "shading")!).errors).toEqual(["broken"]);
+    expect(render(CASES.find((c) => c.name === "surface")!).errors).toEqual(["broken"]);
   });
 
   for (const c of CASES) {

@@ -9,7 +9,10 @@
  * the value of a parameter is part of the scene, so a slider or Claude can
  * change a whole family of graphs by editing one number.
  *
- * Later steps add item kinds (3D) to the `items` union.
+ * A scene is 2D or 3D (`dimension`). A 2D scene shows `view`, a part of the
+ * plane; a 3D scene shows `box` (the x, y and z ranges) seen through
+ * `camera`. Each item kind belongs to one of them (parameters to both): a
+ * surface in a 2D scene, or a function in a 3D one, is an error.
  */
 import { z } from "zod";
 import { parameterNameProblem } from "./expression.js";
@@ -31,6 +34,47 @@ export const PaperSchema = z.enum(["plain", "squared"]);
 
 /** The view of a new scene. */
 export const DEFAULT_VIEW = { xMin: -10, xMax: 10, yMin: -7, yMax: 7 } as const;
+
+/** 2D: a part of the plane. 3D: a box in space. */
+export const DimensionSchema = z.enum(["2d", "3d"]);
+
+/** The part of space a 3D scene shows. It is drawn as a cube whatever its ranges. */
+export const BoxSchema = z
+  .object({
+    xMin: z.number().finite(),
+    xMax: z.number().finite(),
+    yMin: z.number().finite(),
+    yMax: z.number().finite(),
+    zMin: z.number().finite(),
+    zMax: z.number().finite(),
+  })
+  .strict()
+  .refine((b) => b.xMin < b.xMax, { message: "xMin must be less than xMax.", path: ["xMax"] })
+  .refine((b) => b.yMin < b.yMax, { message: "yMin must be less than yMax.", path: ["yMax"] })
+  .refine((b) => b.zMin < b.zMax, { message: "zMin must be less than zMax.", path: ["zMax"] });
+
+/** The box of a new 3D scene. */
+export const DEFAULT_BOX = { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -5, zMax: 5 } as const;
+
+/** Limits of the camera: elevation in degrees, zoom as a factor. */
+export const CAMERA_LIMITS = { elevation: 90, zoomMin: 0.25, zoomMax: 8 } as const;
+
+/** The camera of a new 3D scene: x towards the viewer on the lower left, y to the right, z up. */
+export const DEFAULT_CAMERA = { azimuth: 30, elevation: 25, zoom: 1 } as const;
+
+/**
+ * Where a 3D scene is seen from. The camera looks at the middle of the box
+ * from the direction given by `azimuth` (degrees counter-clockwise from the
+ * x-axis, seen from above) and `elevation` (degrees above the xy-plane).
+ * `zoom` 1 fits the whole box. The projection is parallel, as in school.
+ */
+export const CameraSchema = z
+  .object({
+    azimuth: z.number().finite().default(DEFAULT_CAMERA.azimuth),
+    elevation: z.number().min(-CAMERA_LIMITS.elevation).max(CAMERA_LIMITS.elevation).default(DEFAULT_CAMERA.elevation),
+    zoom: z.number().min(CAMERA_LIMITS.zoomMin).max(CAMERA_LIMITS.zoomMax).default(DEFAULT_CAMERA.zoom),
+  })
+  .strict();
 
 /** Shading of a new region. */
 export const REGION_DEFAULTS = { style: "hatch", tone: 0.5, angle: 45 } as const;
@@ -215,6 +259,18 @@ export const TangentItemSchema = z
   })
   .strict();
 
+/** A surface z = f(x, y) in a 3D scene. */
+export const SurfaceItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("surface"),
+    /** The right-hand side, for example `x^2 - y^2` (a leading `z =` is accepted too). */
+    expr: z.string(),
+    color: ColorSchema.default("#1f5fbf"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
 export const ItemSchema = z.discriminatedUnion("kind", [
   FunctionItemSchema,
   RegionItemSchema,
@@ -225,15 +281,37 @@ export const ItemSchema = z.discriminatedUnion("kind", [
   ImplicitItemSchema,
   ParametricItemSchema,
   PolarItemSchema,
+  SurfaceItemSchema,
 ]);
+
+/** Item kinds of 3D scenes; parameters belong to both. */
+const ITEM_KINDS_3D: ReadonlySet<string> = new Set(["surface"]);
+
+/** Whether an item of this kind may be in a scene of `dimension`. */
+export function kindFitsDimension(kind: Item["kind"], dimension: Dimension): boolean {
+  if (kind === "parameter") return true;
+  return ITEM_KINDS_3D.has(kind) === (dimension === "3d");
+}
+
+/** Why an item of this kind cannot be in a scene of `dimension`, or null if it can. */
+export function dimensionProblem(kind: Item["kind"], dimension: Dimension): string | null {
+  if (kindFitsDimension(kind, dimension)) return null;
+  return dimension === "2d"
+    ? `A ${kind} belongs to a 3D graph; switch the graph to 3D first (dimension "3d").`
+    : `A ${kind} belongs to a 2D graph; a 3D graph has surfaces (z = f(x, y)) and parameters.`;
+}
 
 export const SceneSchema = z
   .object({
     version: z.literal(1).default(1),
     /** Seeds all randomness of the pencil look (with each item's id). */
     seed: z.number().int().default(1),
-    dimension: z.literal("2d").default("2d"),
+    dimension: DimensionSchema.default("2d"),
+    /** 2D: the part of the plane that is shown. */
     view: ViewSchema.default({ ...DEFAULT_VIEW }),
+    /** 3D: the part of space that is shown, and where it is seen from. */
+    box: BoxSchema.default({ ...DEFAULT_BOX }),
+    camera: CameraSchema.default({ ...DEFAULT_CAMERA }),
     axes: z.boolean().default(true),
     grid: z.boolean().default(true),
     paper: PaperSchema.default("squared"),
@@ -245,6 +323,8 @@ export const SceneSchema = z
   .superRefine((scene, ctx) => {
     const seen = new Set<string>();
     scene.items.forEach((item, i) => {
+      const problem = dimensionProblem(item.kind, scene.dimension);
+      if (problem) ctx.addIssue({ code: "custom", message: problem, path: ["items", i, "kind"] });
       if (seen.has(item.id)) ctx.addIssue({ code: "custom", message: `Duplicate item id "${item.id}".`, path: ["items", i, "id"] });
       seen.add(item.id);
     });
@@ -257,6 +337,10 @@ export const SceneSchema = z
   });
 
 export type View = z.infer<typeof ViewSchema>;
+export type Dimension = z.infer<typeof DimensionSchema>;
+export type Box = z.infer<typeof BoxSchema>;
+export type Camera = z.infer<typeof CameraSchema>;
+export type SurfaceItem = z.infer<typeof SurfaceItemSchema>;
 export type Paper = z.infer<typeof PaperSchema>;
 export type Domain = z.infer<typeof DomainSchema>;
 export type FunctionItem = z.infer<typeof FunctionItemSchema>;
@@ -292,9 +376,9 @@ export function parseScene(input: unknown): ParseSceneResult {
   };
 }
 
-/** An empty 2D scene with all defaults. */
-export function createScene(): Scene {
-  return SceneSchema.parse({});
+/** An empty scene with all defaults (2D unless `dimension` says otherwise). */
+export function createScene(dimension: Dimension = "2d"): Scene {
+  return SceneSchema.parse({ dimension });
 }
 
 /** The parameters of a scene by name, as expressions get them. */

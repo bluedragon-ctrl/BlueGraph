@@ -18,6 +18,9 @@ that finishes the step.
 | Main users | Students exploring live: sliders, zoom, pan, orbit, "being drawn" animation come before print or export features. |
 | 2D | Functions `y = f(x)`, shaded regions, points, labels, tangents, parameters; later implicit, parametric and polar curves. |
 | 3D | Surfaces `z = f(x, y)`; basic solids (cube, cuboid, prism, pyramid, cylinder, cone, sphere); solids of revolution; sections: plane cuts of solids, surface slices (traces, contour lines), conic sections. |
+| 2D or 3D | A scene is either 2D or 3D (`dimension`): 2D items (functions, regions, curves, points, labels, tangents) only in 2D scenes, 3D items (surfaces, later solids and sections) only in 3D ones; parameters in both. The app's 2D / 3D switch replaces the scene and remembers the last scene of each dimension. |
+| 3D view | A 3D scene shows `box` (x, y and z ranges), always drawn as a cube, through `camera`: azimuth (degrees around the z-axis), elevation (degrees above the xy-plane) and zoom. Parallel projection, as in school; default azimuth 30°, elevation 25° (x towards the viewer on the lower left, y to the right, z up). Surfaces are cut off at the top and bottom of the box. |
+| 3D clean preview | Our own Canvas 2D renderer in `packages/sketch` instead of three.js: lit, meshed patches painted back to front, the box with a grid on its back walls, numbers in the stroke font. It runs in Node too, so the MCP server and reference-image tests can show 3D, and it needs no WebGL. Step 13 adds the depth buffer for the pencil look. |
 | Pencils | Graphite for axes, ticks and grid; coloured pencils for graphs and shading. |
 | Paper | Plain paper (fine grain) and squared school notebook paper (faint 5 mm squares). |
 | Neatness | A slider from ruler-precise to loose sketch (hand wobble, overshoot, small gaps). |
@@ -68,7 +71,7 @@ gives the same picture, in the browser and in Node.
 - `analyze` – zeros, extrema, intersections, so Claude can explain them.
 - `export` – PNG / scene JSON to a file.
 
-Step 10 adds `add_parameter`, `add_point`, `add_label`, `add_tangent` and `analyze`. Step 8 implements `new_graph`, `set_view`, `add_function`, `add_region`,
+Step 10 adds `add_parameter`, `add_point`, `add_label`, `add_tangent` and `analyze`; step 12 adds `add_surface` and the `dimension`, box and camera settings of `new_graph` and `set_view`. Step 8 implements `new_graph`, `set_view`, `add_function`, `add_region`,
 `update_item`, `remove_item`, `set_scene`, `get_graph` and `export`; the other
 tools come with the items they add (steps 10–16). Edits are checked before they
 are kept: a rejected edit changes nothing and explains why, so Claude can
@@ -131,7 +134,8 @@ axes have the same scale.
 
 ### 3D
 
-- [ ] **12. 3D foundation** – 3D scene model (camera, axes, box), clean three.js preview with orbit (mouse and touch), surfaces `z = f(x, y)`.
+- [x] **12. 3D foundation** – 3D scene model (camera, axes, box), clean three.js preview with orbit (mouse and touch), surfaces `z = f(x, y)`.
+  Done as: `dimension`, `box`, `camera` and `surface` items in the scene (`packages/core/src/space.ts`: projection, orbit and zoom, surface sampling cut to the box, smooth rims where a surface stops being defined); a Canvas 2D clean renderer (`packages/sketch/src/clean/render3d.ts`) instead of three.js (see Decisions); in the app a 2D / 3D switch, a surface list, box ranges and "Reset camera", drag to turn, wheel or pinch to zoom; MCP `add_surface` and 3D settings of `new_graph` / `set_view`. 3D scenes are drawn clean (also by `get_graph`) until step 13.
 - [ ] **13. 3D pencil pipeline** – software depth buffer; visible mesh lines; lighting → tone → hatching / cross-hatching in screen space; smudged tone option; pencil after orbit stops.
 - [ ] **14. Basic solids** – cube, cuboid, prism, pyramid, cylinder, cone, sphere; outlines and silhouettes in pencil, hidden edges dashed; labels for vertices.
 - [ ] **15. Solids of revolution** – rotate `y = f(x)` on `[a, b]` around the x or y axis; show the generating curve.

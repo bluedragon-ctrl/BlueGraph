@@ -41,7 +41,7 @@ function textOf(result: { content: Content[] }): string {
 describe("BlueGraph MCP server", () => {
   it("lists its tools and explains the notation", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_surface", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
     expect(client.getInstructions()).toMatch(/ln = natural log/);
   });
 
@@ -112,5 +112,17 @@ describe("BlueGraph MCP server", () => {
     expect(textOf(await call("export", { path: join(dir, "out", "graph.png"), look: "clean", width: 200, height: 150 }))).toMatch(/Saved a 400 × 300 px picture/);
     expect(readFileSync(join(dir, "out", "graph.png")).subarray(1, 4).toString()).toBe("PNG");
     expect((await call("export", { path: join(dir, "graph.txt") })).isError).toBe(true);
+  });
+
+  it("draws a surface in a 3D graph and shows it clean", async () => {
+    expect(textOf(await call("new_graph", { dimension: "3d", zMin: -3, zMax: 3 }))).toMatch(/New empty 3D graph/);
+    expect(textOf(await call("add_surface", { expr: "x^2/5 - y^2/5" }))).toBe("Added s1: surface z = x^2/5 - y^2/5 (#1f5fbf).");
+    const result = await call("get_graph");
+    expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+    expect(textOf(result)).toMatch(/Picture: 720 × 600 px, clean look \(3D graphs have no pencil look yet\)\./);
+    expect(textOf(result)).toMatch(/"dimension":"3d"/);
+    const wrong = await call("add_function", { expr: "x" });
+    expect(wrong.isError).toBe(true);
+    expect(textOf(wrong)).toMatch(/belongs to a 2D graph/);
   });
 });

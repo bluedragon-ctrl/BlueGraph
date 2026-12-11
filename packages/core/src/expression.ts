@@ -152,8 +152,11 @@ function normalize(source: string): { text: string; origin: number[] } {
 }
 
 /** Accepts `y = ...` and `f(x) = ...` and returns where the right-hand side starts. */
-function rightHandSideStart(text: string): number {
-  const m = /^\s*(?:y|[a-zA-Z]\s*\(\s*x\s*\))\s*=(?!=)/.exec(text);
+function rightHandSideStart(text: string, variables: readonly string[]): number {
+  // A function of x and y (a surface) may start with `z =` or `f(x, y) =`.
+  const m = variables.includes("y")
+    ? /^\s*(?:z|[a-zA-Z]\s*\(\s*x\s*,\s*y\s*\))\s*=(?!=)/.exec(text)
+    : /^\s*(?:y|[a-zA-Z]\s*\(\s*x\s*\))\s*=(?!=)/.exec(text);
   return m ? m[0].length : 0;
 }
 
@@ -324,7 +327,7 @@ export function compileExpression(source: string, options: CompileOptions = {}):
     error: { message, start: origin[at], end: length > 0 ? origin[at + length - 1] + 1 : origin[at] },
   });
 
-  const from = rightHandSideStart(text);
+  const from = rightHandSideStart(text, variables);
   const pre = precheck(text, from);
   if (pre) return fail(pre.message, pre.at, pre.length);
 
@@ -351,15 +354,15 @@ export function compileExpression(source: string, options: CompileOptions = {}):
 /** Values of the scene's parameters by name (`a`, `b`, …), which expressions may use next to x. */
 export type Params = Readonly<Record<string, number>>;
 
-/** Names a parameter may have: one letter, but not x, y (axes) or e (Euler's number). */
+/** Names a parameter may have: one letter, but not x, y, z (axes) or e (Euler's number). */
 export function isParameterName(name: string): boolean {
-  return /^[A-Za-z]$/.test(name) && !["x", "y", "e"].includes(name);
+  return /^[A-Za-z]$/.test(name) && !["x", "y", "z", "e"].includes(name);
 }
 
 /** Why `name` cannot be a parameter's name, or null if it can. */
 export function parameterNameProblem(name: string): string | null {
   if (isParameterName(name)) return null;
-  if (name === "x" || name === "y") return `"${name}" is an axis; choose another letter.`;
+  if (name === "x" || name === "y" || name === "z") return `"${name}" is an axis; choose another letter.`;
   if (name === "e") return `"e" is Euler's number; choose another letter.`;
   return "A parameter is named with one letter, such as a, b or k.";
 }

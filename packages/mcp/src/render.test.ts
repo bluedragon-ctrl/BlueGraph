@@ -1,6 +1,6 @@
 import { createScene } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SIDE, MAX_SIDE, imageSize, renderScene } from "./render.js";
+import { DEFAULT_SIDE, MAX_SIDE, imageSize, imageSize3D, renderScene } from "./render.js";
 
 describe("imageSize", () => {
   it("follows the view's shape so both axes have the same scale", () => {
@@ -25,5 +25,12 @@ describe("renderScene", () => {
       expect(image.png.subarray(1, 4).toString()).toBe("PNG");
       expect(image.errors).toEqual([]);
     }
+  });
+
+  it("draws 3D scenes clean, 720 × 600 by default", () => {
+    const scene = { ...createScene("3d"), items: [{ id: "s", kind: "surface" as const, expr: "x*y/5", color: "#1f5fbf", visible: true }] };
+    const image = renderScene(scene);
+    expect([image.width, image.height, image.look]).toEqual([720, 600, "clean"]);
+    expect(imageSize3D(300)).toEqual({ width: 300, height: 250 });
   });
 });

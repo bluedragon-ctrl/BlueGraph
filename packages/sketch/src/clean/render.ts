@@ -1,5 +1,5 @@
 /**
- * The clean renderer: a fast vector drawing of a 2D scene (grid, axes, ticks,
+ * The clean renderer: a fast vector drawing of a 2D scene (3D scenes: see render3d.ts) (grid, axes, ticks,
  * tick numbers, shaded regions and function graphs). It is shown while the user drags or
  * zooms, so it must stay cheap enough for every pointer move; the pencil look
  * (step 6) replaces it once interaction stops.
@@ -27,6 +27,7 @@ import {
 import type { VectorContext2DLike } from "@bluegraph/pencil";
 import { POINT_RADIUS, screenAnnotations, type TextPlacement } from "../annotations.js";
 import { DASH, DASH_GAP, dashPolyline, hatchLayers, hatchSegments, screenRegion } from "../shading.js";
+import { drawScene3D } from "./render3d.js";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
 
@@ -97,6 +98,7 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
   const { width, height } = options;
   const pr = options.pixelRatio ?? 1;
   const theme = { ...DEFAULT_CLEAN_THEME, ...options.theme };
+  if (scene.dimension === "3d") return drawScene3D(ctx, scene, { width, height, pixelRatio: pr }, theme);
   const t = createViewTransform(scene.view, width, height);
   const px = new PixelGrid(pr);
   const params = sceneParams(scene);
