@@ -26,4 +26,21 @@ same PR.
 
 ## Commands
 
-Filled in by step 1 (monorepo setup).
+Node >= 20, npm workspaces. Run from the repo root:
+
+- `npm ci` – install exactly what `package-lock.json` says.
+- `npm run dev` – Vite dev server for `packages/app` (http://localhost:5173).
+- `npm run typecheck` – `tsc` in every package (tests included).
+- `npm test` – vitest in every package.
+- `npm run build` – builds core, sketch, mcp (to `dist/`) and the app, in that order.
+- One package: `npm test -w @bluegraph/core` (same for `typecheck`, `build`).
+
+Workspace packages resolve each other's TypeScript sources through the `source`
+export condition (tsconfig `customConditions`, vitest and Vite configs), so
+tests, typecheck and dev need no build first. `tsconfig.build.json` turns the
+condition off, so builds use the other packages' `dist/` declarations.
+
+npm 10.9 (bundled with Node 22) crashes resolving vitest 4's peer
+dependencies (`Cannot read properties of null (reading 'edgesOut')`). When
+adding or changing dependencies, use npm 11: `npx npm@11 install ...`.
+`npm ci` with npm 10 works fine from the lockfile.
