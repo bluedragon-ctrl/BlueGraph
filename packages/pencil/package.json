@@ -1,0 +1,30 @@
+{
+  "name": "@bluegraph/pencil",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Brush and paper rendering engine (copy of Vanbot's @vanbot/paint): stroke schema, sanitizing, Bézier sampling, media effects and paper textures. No DOM globals; works with any 2D canvas.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "test:visual:update": "UPDATE_VISUAL=1 vitest run src/visual.test.ts"
+  },
+  "dependencies": {
+    "bezier-js": "^6.1.4",
+    "zod": "^4.1.11"
+  },
+  "devDependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "@types/node": "^22.20.7",
+    "vitest": "^4.0.0"
+  }
+}
