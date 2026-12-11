@@ -9,10 +9,14 @@
  */
 import {
   createViewTransform,
-  functionGeometry,
+  itemCurve,
   sceneParams,
   type AnnotationField,
+  type CurveField,
+  type CurveItem,
   type ExpressionError,
+  type FunctionItem,
+  type Item,
   type Params,
   type RegionField,
   type RegionItem,
@@ -61,7 +65,7 @@ export interface CleanRenderOptions {
 export interface ItemError {
   id: string;
   error: ExpressionError;
-  field?: RegionField | AnnotationField;
+  field?: RegionField | AnnotationField | CurveField;
 }
 
 export interface CleanRenderResult {
@@ -120,17 +124,17 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
   if (scene.axes) drawAxes(ctx, t, layout, theme, px);
 
   for (const item of scene.items) {
-    if (item.kind !== "function" || !item.visible) continue;
-    const geometry = functionGeometry(item, scene.view, width, height, params);
+    if (!isCurve(item) || !item.visible) continue;
+    const geometry = itemCurve(item, scene.view, width, height, params);
     if (!geometry.ok) {
-      errors.push({ id: item.id, error: geometry.error });
+      errors.push({ id: item.id, error: geometry.error, ...(geometry.field ? { field: geometry.field } : {}) });
       continue;
     }
     ctx.strokeStyle = item.color;
     ctx.lineWidth = theme.curveWidth;
     ctx.beginPath();
     // The sampler only returns polylines of two or more points.
-    for (const segment of geometry.curve.segments) {
+    for (const segment of geometry.segments) {
       segment.forEach(([x, y], i) => {
         const [sx, sy] = t.toScreen(x, y);
         if (i === 0) ctx.moveTo(sx, sy);
@@ -151,6 +155,11 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
   const order = new Map(scene.items.map((item, i) => [item.id, i]));
   errors.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
   return { errors };
+}
+
+/** Items drawn as one coloured line: y = f(x) and the other curve kinds. */
+export function isCurve(item: Item): item is FunctionItem | CurveItem {
+  return item.kind === "function" || item.kind === "implicit" || item.kind === "parametric" || item.kind === "polar";
 }
 
 /** Opacity of a region's tint and of its hatch lines. */

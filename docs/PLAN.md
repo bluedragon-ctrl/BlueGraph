@@ -126,7 +126,8 @@ axes have the same scale.
 
 - [x] **10. Parameters and annotations** – sliders for parameters (`a·x^2 + b`), play/animate a parameter, points, labels (handwritten font), tangent at a point, `analyze` (zeros, extrema, intersections) in UI and MCP; "being drawn" animation.
   Done as: `parameter` items (one-letter names, usable in every expression; slider with play in the app), `point`, `label` and `tangent` items, `analyze` (`packages/core/src/analysis.ts`, "Analyze graphs" panel, MCP tool), a letters-and-signs stroke font for labels, and "Watch it being drawn" (the worker sends the picture as it is painted).
-- [ ] **11. More curve types** – implicit (`x^2 + y^2 = 25`, marching squares), parametric, polar.
+- [x] **11. More curve types** – implicit (`x^2 + y^2 = 25`, marching squares), parametric, polar.
+  Done as: `implicit`, `parametric` and `polar` items (`packages/core/src/curves.ts`), lists in the app, MCP tools `add_implicit`, `add_parametric`, `add_polar`. Parametric and polar ranges are expressions (`2*pi`); polar uses the variable `theta`.
 
 ### 3D
 

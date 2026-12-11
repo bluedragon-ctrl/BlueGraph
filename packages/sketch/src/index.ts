@@ -7,6 +7,7 @@
 export {
   DEFAULT_CLEAN_THEME,
   axisLayout,
+  isCurve,
   renderClean,
   type CleanRenderOptions,
   type CleanRenderResult,
