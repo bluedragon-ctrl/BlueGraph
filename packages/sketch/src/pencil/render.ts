@@ -9,7 +9,8 @@
  *
  * No DOM globals: the caller passes the context and a canvas factory.
  */
-import { createBrushRenderer, finishPainting, type BrushRenderer, type CanvasFactory, type Context2DLike } from "@bluegraph/pencil";
+import { createBrushRenderer, finishPainting, type SanitizedStroke, type BrushRenderer, type CanvasFactory, type Context2DLike } from "@bluegraph/pencil";
+import { maskToPolygons, polygonBounds } from "./mask.js";
 import { sketchScene, type PencilDrawing, type PencilOptions } from "./sketch.js";
 import type { Scene } from "@bluegraph/core";
 
@@ -23,22 +24,50 @@ export interface PencilRenderOptions extends PencilOptions {
 /** Strength of the paper's tooth in the finishing pass (the engine's default, 1, looks crumpled under a graph). */
 const PAPER_RELIEF = 0.45;
 
+/** Resolution of the layers of clipped (soft) strokes, relative to the picture. */
+const LAYER_SCALE = 0.5;
+
 /** Strokes painted between two yields of `pencilSteps`. */
 const BATCH = 16;
 
 /**
  * Paints `drawing` onto `ctx` (whose canvas must be `drawing.width` ×
  * `drawing.height`), yielding the fraction done after every few strokes. The
- * picture is complete when the generator returns.
+ * picture is complete when the generator returns. `factory` makes the scratch
+ * layers of clipped strokes (smudged tone).
  */
-export function* pencilSteps(ctx: Context2DLike, drawing: PencilDrawing, renderer: BrushRenderer): Generator<number, void, void> {
+export function* pencilSteps(ctx: Context2DLike, drawing: PencilDrawing, renderer: BrushRenderer, factory: CanvasFactory): Generator<number, void, void> {
   drawPaper(ctx, drawing);
   renderer.setSurface(ctx, null);
   renderer.dry();
   const { strokes } = drawing;
-  for (let i = 0; i < strokes.length; i += BATCH) {
-    yield i / Math.max(1, strokes.length);
-    for (const stroke of strokes.slice(i, i + BATCH)) renderer.renderStroke(ctx, stroke);
+  const total = Math.max(1, strokes.length);
+  const clips = new Map(drawing.clips.map((c) => [c.start, c]));
+  let batch = 0;
+  for (let i = 0; i < strokes.length; ) {
+    const clip = clips.get(i);
+    const end = clip ? clip.end : i + 1;
+    const rect = clip ? polygonBounds(clip.polygons, drawing.width, drawing.height) : null;
+    // Clipped strokes (smudged tone) are soft: they are painted on a layer at a lower resolution, enlarged, cut to the region and laid on the paper.
+    const w = rect ? Math.max(1, Math.ceil(rect.width * LAYER_SCALE)) : 0;
+    const h = rect ? Math.max(1, Math.ceil(rect.height * LAYER_SCALE)) : 0;
+    const small = rect ? factory(w, h).getContext("2d") : null;
+    for (let j = i; j < end; j++) {
+      if (batch++ % BATCH === 0) yield j / total;
+      if (!clip) renderer.renderStroke(ctx, strokes[j]!);
+      else if (small && rect) renderer.renderStroke(small, transform(strokes[j]!, -rect.x, -rect.y, LAYER_SCALE));
+    }
+    if (clip && small && rect) {
+      const layer = factory(rect.width, rect.height).getContext("2d");
+      if (layer) {
+        layer.imageSmoothingEnabled = true;
+        layer.drawImage(small.canvas, 0, 0, w / LAYER_SCALE, h / LAYER_SCALE);
+        const polygons = clip.polygons.map((p) => p.map(([x, y]): [number, number] => [x - rect.x, y - rect.y]));
+        maskToPolygons(layer, polygons, { x: 0, y: 0, width: rect.width, height: rect.height });
+        ctx.drawImage(layer.canvas, rect.x, rect.y, rect.width, rect.height);
+      }
+    }
+    i = end;
   }
   renderer.dry();
   yield 1;
@@ -50,8 +79,24 @@ export function* pencilSteps(ctx: Context2DLike, drawing: PencilDrawing, rendere
 export function renderPencil(ctx: Context2DLike, scene: Scene, options: PencilRenderOptions): PencilDrawing {
   const drawing = sketchScene(scene, options);
   const renderer = options.renderer ?? createBrushRenderer(options.factory);
-  for (const _ of pencilSteps(ctx, drawing, renderer));
+  for (const _ of pencilSteps(ctx, drawing, renderer, options.factory));
   return drawing;
+}
+
+/** A stroke moved by (dx, dy), then scaled by `scale`. */
+function transform(stroke: SanitizedStroke, dx: number, dy: number, scale: number): SanitizedStroke {
+  const move = (p: readonly [number, number]): [number, number] => [(p[0] + dx) * scale, (p[1] + dy) * scale];
+  return {
+    ...stroke,
+    width: Math.max(1, stroke.width * scale),
+    widthEnd: Math.max(1, stroke.widthEnd * scale),
+    start: move(stroke.start),
+    segments: stroke.segments.map((s) => ({
+      end: move(s.end),
+      ...(s.c1 ? { c1: move(s.c1) } : {}),
+      ...(s.c2 ? { c2: move(s.c2) } : {}),
+    })),
+  };
 }
 
 /** Fills the canvas with paper and, on squared paper, prints the squares. */

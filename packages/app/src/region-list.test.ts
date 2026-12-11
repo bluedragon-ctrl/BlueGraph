@@ -1,0 +1,187 @@
+// @vitest-environment happy-dom
+import { parseScene, type RegionItem, type Scene, type SceneInput } from "@bluegraph/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mountRegionList } from "./region-list.js";
+import { updateItem } from "./scene-edit.js";
+import { SceneStore } from "./store.js";
+
+function scene(items: SceneInput["items"]): Scene {
+  const parsed = parseScene({ items });
+  if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
+  return parsed.scene;
+}
+
+let container: HTMLElement;
+let store: SceneStore;
+let unmount: () => void;
+
+function mount(s: Scene): void {
+  store = new SceneStore(s);
+  unmount = mountRegionList(container, store);
+}
+
+const rows = () => [...container.querySelectorAll<HTMLLIElement>("li.rg")];
+const regions = () => store.scene.items.filter((i): i is RegionItem => i.kind === "region");
+const addButton = () => container.querySelector<HTMLButtonElement>(".rg-add")!;
+const byLabel = <T extends HTMLElement>(label: string) => container.querySelector<T>(`[aria-label="${label}"]`)!;
+const errorLine = (row = 0) => rows()[row]!.querySelector<HTMLElement>(".fn-error")!;
+
+function type(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+function commit(input: HTMLInputElement, value: string): void {
+  input.value = value;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function choose(select: HTMLSelectElement, value: string): void {
+  select.value = value;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+beforeEach(() => {
+  container = document.createElement("div");
+  document.body.append(container);
+});
+
+afterEach(() => {
+  unmount();
+  container.remove();
+});
+
+const PARABOLA = { id: "p", kind: "function", expr: "x^2", color: "#2e8b57" } as const;
+
+describe("shading list", () => {
+  it("shows only regions, with their fields", () => {
+    mount(
+      scene([
+        PARABOLA,
+        { id: "a", kind: "region", shape: "between", f: "x^2", domain: { min: 0, max: 2 }, style: "crosshatch", tone: 0.8 },
+        { id: "b", kind: "region", shape: "inequality", inequality: "y > 2x + 1", visible: false },
+      ]),
+    );
+    expect(rows().map((r) => r.dataset.id)).toEqual(["a", "b"]);
+    expect(byLabel<HTMLSelectElement>("Kind of shading 1").value).toBe("between");
+    expect(byLabel<HTMLInputElement>("Shading 1: first graph").value).toBe("x^2");
+    expect(byLabel<HTMLInputElement>("Shading 1: second graph").value).toBe("0");
+    expect(byLabel<HTMLInputElement>("Shading 1: x from").value).toBe("0");
+    expect(byLabel<HTMLInputElement>("Shading 1: x to").value).toBe("2");
+    expect(byLabel<HTMLSelectElement>("Style of shading 1").value).toBe("crosshatch");
+    expect(byLabel<HTMLInputElement>("Tone of shading 1").value).toBe("0.8");
+    // The second row shows the inequality field only.
+    expect(byLabel<HTMLInputElement>("Shading 2: inequality").value).toBe("y > 2x + 1");
+    const groups = rows()[1]!.querySelectorAll<HTMLElement>(".rg-group");
+    expect([...groups].map((g) => g.hidden)).toEqual([true, false]);
+    expect(byLabel<HTMLInputElement>("Show shading 2").checked).toBe(false);
+    expect(rows()[1]!.classList.contains("is-hidden")).toBe(true);
+  });
+
+  it("adds shading under the last function and focuses it", () => {
+    mount(scene([PARABOLA]));
+    addButton().click();
+    expect(regions()).toHaveLength(1);
+    expect(regions()[0]).toMatchObject({ id: "r1", shape: "between", f: "x^2", g: "0", color: "#2e8b57" });
+    expect(document.activeElement).toBe(byLabel("Shading 1: first graph"));
+  });
+
+  it("edits the graphs, the style and the tone", () => {
+    mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
+    const f = byLabel<HTMLInputElement>("Shading 1: first graph");
+    f.focus();
+    type(f, "x^2");
+    type(byLabel<HTMLInputElement>("Shading 1: second graph"), "x + 2");
+    choose(byLabel<HTMLSelectElement>("Style of shading 1"), "smudge");
+    type(byLabel<HTMLInputElement>("Tone of shading 1"), "0.3");
+    expect(regions()[0]).toMatchObject({ f: "x^2", g: "x + 2", style: "smudge", tone: 0.3 });
+    expect(byLabel("Shading 1: first graph")).toBe(f);
+  });
+
+  it("limits the x-range when committed, and explains unusable values", () => {
+    mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
+    const from = byLabel<HTMLInputElement>("Shading 1: x from");
+    const to = byLabel<HTMLInputElement>("Shading 1: x to");
+    commit(from, "-1,5");
+    expect(regions()[0]!.domain).toEqual({ min: -1.5 });
+    commit(to, "abc");
+    expect(to.getAttribute("aria-invalid")).toBe("true");
+    expect(rows()[0]!.querySelector<HTMLElement>(".range-error")!.hidden).toBe(false);
+    expect(regions()[0]!.domain).toEqual({ min: -1.5 });
+    commit(to, "-3");
+    expect(rows()[0]!.querySelector(".range-error")!.textContent).toMatch(/less than/);
+    commit(to, "3");
+    expect(regions()[0]!.domain).toEqual({ min: -1.5, max: 3 });
+    expect(rows()[0]!.querySelector<HTMLElement>(".range-error")!.hidden).toBe(true);
+    commit(from, "");
+    commit(to, " ");
+    expect("domain" in regions()[0]!).toBe(false);
+  });
+
+  it("switches between graphs and an inequality", () => {
+    mount(scene([{ id: "a", kind: "region", shape: "between", f: "x + 2", g: "x^2" }]));
+    choose(byLabel<HTMLSelectElement>("Kind of shading 1"), "inequality");
+    expect(regions()[0]).toMatchObject({ shape: "inequality", inequality: "x^2 <= y <= x + 2" });
+    expect(byLabel<HTMLInputElement>("Shading 1: inequality").value).toBe("x^2 <= y <= x + 2");
+    type(byLabel<HTMLInputElement>("Shading 1: inequality"), "y < 3");
+    choose(byLabel<HTMLSelectElement>("Kind of shading 1"), "between");
+    expect(regions()[0]).toMatchObject({ shape: "between", f: "3", g: "0" });
+    expect(parseScene(store.scene).ok).toBe(true);
+  });
+
+  it("shows errors inline with the faulty part marked, for the field it is in", () => {
+    mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
+    type(byLabel<HTMLInputElement>("Shading 1: second graph"), "sinx");
+    expect(errorLine().hidden).toBe(false);
+    expect(errorLine().querySelector("mark")!.textContent).toBe("sinx");
+    expect(byLabel("Shading 1: second graph").getAttribute("aria-invalid")).toBe("true");
+    expect(byLabel("Shading 1: first graph").getAttribute("aria-invalid")).toBe("false");
+    type(byLabel<HTMLInputElement>("Shading 1: second graph"), "sin(x)");
+    expect(errorLine().hidden).toBe(true);
+
+    choose(byLabel<HTMLSelectElement>("Kind of shading 1"), "inequality");
+    type(byLabel<HTMLInputElement>("Shading 1: inequality"), "y = 2x");
+    expect(errorLine().querySelector(".fn-error-message")!.textContent).toMatch(/equation/);
+    expect(errorLine().querySelector("mark")!.textContent).toBe("=");
+    expect(rows()[0]!.classList.contains("has-error")).toBe(true);
+    // An empty field is not an error yet.
+    type(byLabel<HTMLInputElement>("Shading 1: inequality"), "");
+    expect(errorLine().hidden).toBe(true);
+  });
+
+  it("shows, hides, recolours and removes", () => {
+    mount(
+      scene([
+        { id: "a", kind: "region", shape: "between", f: "x" },
+        { id: "b", kind: "region", shape: "between", f: "2x" },
+      ]),
+    );
+    byLabel<HTMLInputElement>("Show shading 1").click();
+    expect(regions()[0]!.visible).toBe(false);
+    const color = byLabel<HTMLInputElement>("Colour of shading 2");
+    color.value = "#7d3c98";
+    color.dispatchEvent(new Event("input", { bubbles: true }));
+    expect(regions()[1]!.color).toBe("#7d3c98");
+    byLabel<HTMLButtonElement>("Remove shading 1").click();
+    expect(regions().map((r) => r.id)).toEqual(["b"]);
+    expect(document.activeElement).toBe(byLabel("Remove shading 1"));
+    byLabel<HTMLButtonElement>("Remove shading 1").click();
+    expect(document.activeElement).toBe(addButton());
+  });
+
+  it("follows changes made elsewhere without replacing rows", () => {
+    mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
+    const row = rows()[0];
+    store.update((s) => updateItem(s, "a", { f: "cos(x)", domain: { max: 4 } }));
+    expect(rows()[0]).toBe(row);
+    expect(byLabel<HTMLInputElement>("Shading 1: first graph").value).toBe("cos(x)");
+    expect(byLabel<HTMLInputElement>("Shading 1: x to").value).toBe("4");
+  });
+
+  it("detaches cleanly", () => {
+    mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
+    unmount();
+    expect(container.children).toHaveLength(0);
+    unmount = () => {};
+  });
+});

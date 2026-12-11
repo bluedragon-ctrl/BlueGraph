@@ -58,6 +58,55 @@ describe("sketchScene", () => {
     expect(d.errors.map((e) => e.id)).toEqual(["broken"]);
   });
 
+  it("hatches regions in their colour, inside the region, and cuts smudged tone to it", () => {
+    const view = { xMin: -5, xMax: 5, yMin: -5, yMax: 5 };
+    const items: SceneInput["items"] = [
+      { id: "h", kind: "region", shape: "between", f: "x^2/4", domain: { min: 0, max: 4 }, color: "#1f5fbf", style: "crosshatch" },
+      { id: "s", kind: "region", shape: "inequality", inequality: "y < -x - 2", color: "#c0392b", style: "smudge" },
+    ];
+    for (const neatness of [1, 0]) {
+      const d = sketchScene(scene({ view, grid: false, axes: false, neatness, items }), SIZE);
+      const blue = d.strokes.filter((s) => s.color === "#1f5fbf");
+      expect(blue.length).toBeGreaterThan(20);
+      // In pixels: x from 200 to 340, y between the x-axis (140) and the parabola.
+      for (const s of blue) {
+        for (const [px, py] of [s.start, ...s.segments.map((g) => g.end)]) {
+          const x = (px - 200) / 40;
+          const y = (140 - py) / 28;
+          expect(x).toBeGreaterThan(0 - 1e-6);
+          expect(x).toBeLessThan(4 + 1e-6);
+          expect(y).toBeGreaterThan(-1e-6);
+          expect(y).toBeLessThan((x * x) / 4 + 1e-6);
+        }
+      }
+      // The smudge strokes (wide; the dashed boundary is narrow) are one clipped range.
+      const red = d.strokes.map((s, i) => [s, i] as const).filter(([s]) => s.color === "#c0392b" && s.width > 5).map(([, i]) => i);
+      expect(d.clips).toHaveLength(1);
+      expect(d.clips[0]!.end - d.clips[0]!.start).toBe(red.length);
+      expect(red[0]).toBe(d.clips[0]!.start);
+    }
+  });
+
+  it("draws the boundaries of inequalities and reports broken regions", () => {
+    const d = sketchScene(
+      scene({
+        grid: false,
+        axes: false,
+        items: [
+          { id: "solid", kind: "region", shape: "inequality", inequality: "y >= 1", color: "#1f5fbf", style: "smudge" },
+          { id: "broken", kind: "region", shape: "inequality", inequality: "y >", color: "#000000" },
+        ],
+      }),
+      SIZE,
+    );
+    expect(d.errors.map((e) => [e.id, e.field])).toEqual([["broken", "inequality"]]);
+    const boundary = d.strokes.filter((s) => s.color === "#1f5fbf" && s.width < 5);
+    // y = 1 is at 140 - 20 = 120 px: a solid line across the drawing in a few long strokes.
+    expect(boundary.length).toBeGreaterThan(0);
+    expect(boundary.length).toBeLessThan(6);
+    for (const s of boundary) expect(Math.abs(s.start[1] - 120)).toBeLessThan(3);
+  });
+
   it("scales to device pixels", () => {
     const s = scene({ items: ITEMS });
     const one = sketchScene(s, SIZE);

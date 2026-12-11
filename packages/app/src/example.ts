@@ -8,6 +8,8 @@ export function exampleScene(): Scene {
       { id: "parabola", kind: "function", expr: "x^2", color: "#1f5fbf" },
       { id: "sine", kind: "function", expr: "sin(x)", color: "#c0392b" },
       { id: "hyperbola", kind: "function", expr: "1/x", color: "#2e8b57" },
+      // The area under one arch of the sine curve.
+      { id: "area", kind: "region", shape: "between", f: "sin(x)", domain: { min: 0, max: Math.PI }, color: "#c0392b" },
     ],
   });
   if (!parsed.ok) throw new Error(parsed.errors.join("\n"));

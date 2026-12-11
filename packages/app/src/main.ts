@@ -2,6 +2,7 @@ import { mountFunctionList } from "./function-list.js";
 import { mountGraph } from "./graph.js";
 import { exampleScene } from "./example.js";
 import { mountLookControls } from "./look-controls.js";
+import { mountRegionList } from "./region-list.js";
 import { startPencilWorker } from "./pencil-client.js";
 import { SceneStore } from "./store.js";
 import { APP_TITLE } from "./title.js";
@@ -17,6 +18,7 @@ const graphArea = document.querySelector<HTMLElement>("#graph")!;
 const pencil = startPencilWorker();
 const graph = mountGraph(graphArea, store, { pencil, look: pencil ? "pencil" : "clean" });
 mountFunctionList(panel, store);
+mountRegionList(panel, store);
 mountViewRanges(panel, store, { onEqualScale: (view) => graph.fitView(view) });
 mountLookControls(panel, store, {
   look: graph.look,

@@ -3,6 +3,9 @@
  *
  * - grid: faint graphite lines along a ruler at the labelled ticks
  * - axes: graphite along a ruler, ticks and open arrowheads by hand
+ * - shaded regions: coloured pencil hatching or cross-hatching clipped to
+ *   the region, or a smudged tone (wide soft strokes masked to the region);
+ *   boundaries of inequalities free-hand, dashed when strict
  * - functions: coloured pencils, free-hand (see hand.ts)
  * - numbers and axis names: graphite, by hand, in the single-stroke font
  *
@@ -11,9 +14,10 @@
  * the brush engine of `@bluegraph/pencil`. All randomness is seeded from the
  * scene's seed and the item's id: the same scene gives the same strokes.
  */
-import { clipVertically, createViewTransform, functionGeometry, type ExpressionError, type Scene, type Vec2 } from "@bluegraph/core";
+import { clipVertically, createViewTransform, functionGeometry, type RegionItem, type Scene, type Vec2, type ViewTransform } from "@bluegraph/core";
 import type { SanitizedStroke } from "@bluegraph/pencil";
-import { axisLayout } from "../clean/render.js";
+import { axisLayout, type ItemError } from "../clean/render.js";
+import { DASH, DASH_GAP, dashPolyline, hatchLayers, hatchSegments, screenRegion, type HatchLayer } from "../shading.js";
 import { textStrokes } from "../clean/glyphs.js";
 import { handCurve, handLine, rulerLine, simplify, wobble } from "./hand.js";
 import { createRng, hashString, mixSeed, type Rng } from "./random.js";
@@ -35,6 +39,12 @@ export interface PencilTheme {
   labelWidth: number;
   curveWidth: number;
   curveOpacity: number;
+  /** Hatch lines: width in CSS pixels, opacity at tone 0 and tone 1. */
+  hatchWidth: number;
+  hatchOpacity: [number, number];
+  /** Smudged tone: width of the soft strokes in CSS pixels, opacity of each at tone 0 and tone 1. */
+  smudgeWidth: number;
+  smudgeOpacity: [number, number];
 }
 
 export const DEFAULT_PENCIL_THEME: PencilTheme = {
@@ -49,6 +59,10 @@ export const DEFAULT_PENCIL_THEME: PencilTheme = {
   labelWidth: 1.25,
   curveWidth: 2.4,
   curveOpacity: 0.95,
+  hatchWidth: 1.25,
+  hatchOpacity: [0.5, 0.8],
+  smudgeWidth: 12,
+  smudgeOpacity: [0.045, 0.11],
 };
 
 export interface PencilOptions {
@@ -68,6 +82,13 @@ export interface PaperSquares {
   color: string;
 }
 
+/** Strokes `start` (inclusive) to `end` (exclusive) are painted on their own layer and cut to `polygons` (device pixels, even-odd). */
+export interface StrokeClip {
+  start: number;
+  end: number;
+  polygons: Vec2[][];
+}
+
 /** Everything the pencil renderer needs, in device pixels. */
 export interface PencilDrawing {
   /** Canvas size in device pixels. */
@@ -76,8 +97,10 @@ export interface PencilDrawing {
   paper: string;
   squares: PaperSquares | null;
   strokes: SanitizedStroke[];
-  /** Visible function items whose expression could not be compiled. */
-  errors: { id: string; error: ExpressionError }[];
+  /** Ranges of `strokes` cut to a region (smudged tone), in increasing order. */
+  clips: StrokeClip[];
+  /** Visible items whose expressions could not be compiled. */
+  errors: ItemError[];
 }
 
 /** Height of numbers in CSS pixels (as in the clean renderer). */
@@ -90,6 +113,10 @@ interface Pen {
   color: string;
   width: number;
   opacity: number;
+  /** Edge of the pencil mark: 1 = crisp, 0 = very soft (default 0.8). */
+  hardness?: number;
+  /** Paper grain in the mark (default 0.5). */
+  texture?: number;
 }
 
 /** Plans the pencil drawing of `scene`. */
@@ -150,8 +177,41 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
     }
   }
 
-  // Functions: coloured pencils, free-hand.
+  // Shaded regions, under the axes and the graphs as in the clean look.
   const errors: PencilDrawing["errors"] = [];
+  const clips: StrokeClip[] = [];
+  for (const item of scene.items) {
+    if (item.kind !== "region" || !item.visible) continue;
+    const result = screenRegion(item, t);
+    if (!result.ok) {
+      errors.push({ id: item.id, error: result.error, field: result.field });
+      continue;
+    }
+    const rng = rngFor(`item:${item.id}`);
+    const { polygons, boundaries } = result.region;
+    if (item.style === "smudge") {
+      const start = strokes.length;
+      smudge(polygons, item, t, theme, looseness, rng, (p, pen) => add(p, pen, rng));
+      if (strokes.length > start) {
+        clips.push({ start, end: strokes.length, polygons: polygons.map((p) => p.map(([x, y]): Vec2 => [x * pr, y * pr])) });
+      }
+    } else {
+      for (const layer of hatchLayers(item.style, item.tone, item.angle)) {
+        hatch(polygons, layer, item, t, theme, looseness, rng, (p, pen) => add(p, pen, rng));
+      }
+    }
+    // Boundaries of inequalities: free-hand, dashed where the boundary is not part of the region.
+    const pen = { color: item.color, width: theme.curveWidth * 0.85, opacity: theme.curveOpacity };
+    for (const boundary of boundaries) {
+      for (const segment of clipVertically(boundary.segments, -12, height + 12)) {
+        for (const piece of handCurve(segment, { looseness, rng })) {
+          for (const p of boundary.dashed ? dashPolyline(piece, DASH, DASH_GAP) : [piece]) add(p, pen, rng);
+        }
+      }
+    }
+  }
+
+  // Functions: coloured pencils, free-hand.
   for (const item of scene.items) {
     if (item.kind !== "function" || !item.visible) continue;
     const geometry = functionGeometry(item, scene.view, width, height);
@@ -201,8 +261,91 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
     paper: theme.paper,
     squares,
     strokes,
-    errors,
+    clips,
+    errors: errors.sort((a, b) => scene.items.findIndex((i) => i.id === a.id) - scene.items.findIndex((i) => i.id === b.id)),
   };
+}
+
+/**
+ * One layer of hatching by hand: lines a little uneven in spacing and angle,
+ * clipped to the region, each ending a little short of the edge (never
+ * beyond it). Long lines are drawn in several strokes.
+ */
+function hatch(
+  polygons: Vec2[][],
+  layer: HatchLayer,
+  item: RegionItem,
+  t: ViewTransform,
+  theme: PencilTheme,
+  looseness: number,
+  rng: Rng,
+  add: (points: Vec2[], pen: Pen) => void,
+): void {
+  const l = looseness;
+  const jitter = () => ({ offset: layer.spacing * (0.05 + 0.15 * l) * rng.signed(), angle: (0.4 + 2.6 * l) * rng.signed() });
+  const [o0, o1] = theme.hatchOpacity;
+  const opacity = o0 + (o1 - o0) * item.tone;
+  const longest = 160 - 70 * l;
+  for (const [a, b] of hatchSegments(polygons, layer, { anchor: t.toScreen(0, 0), jitter })) {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const inA = rng.range(0.3, 0.8 + 2.2 * l);
+    const inB = rng.range(0.3, 0.8 + 2.2 * l);
+    if (len - inA - inB < 1.5) continue;
+    const ux = (b[0] - a[0]) / len;
+    const uy = (b[1] - a[1]) / len;
+    const from = inA;
+    const to = len - inB;
+    const count = Math.ceil((to - from) / longest);
+    for (let k = 0; k < count; k++) {
+      // Neighbouring strokes of one long line meet over their tapered ends.
+      const s0 = from + ((to - from) * k) / count - (k > 0 ? 3 : 0);
+      const s1 = from + ((to - from) * (k + 1)) / count;
+      const pen = { color: item.color, width: theme.hatchWidth, opacity: opacity * rng.range(0.85, 1.1) };
+      add(
+        [
+          [a[0] + ux * s0, a[1] + uy * s0],
+          [a[0] + ux * s1, a[1] + uy * s1],
+        ],
+        pen,
+      );
+    }
+  }
+}
+
+/**
+ * Smudged tone: wide, soft strokes in two directions over the region. They
+ * run past its edge; the renderer cuts them to the region (see StrokeClip).
+ */
+function smudge(
+  polygons: Vec2[][],
+  item: RegionItem,
+  t: ViewTransform,
+  theme: PencilTheme,
+  looseness: number,
+  rng: Rng,
+  add: (points: Vec2[], pen: Pen) => void,
+): void {
+  const w = theme.smudgeWidth;
+  const [o0, o1] = theme.smudgeOpacity;
+  const opacity = o0 + (o1 - o0) * item.tone;
+  for (const angle of [item.angle, item.angle - 65]) {
+    const layer = { angle, spacing: w * 0.25 };
+    const jitter = () => ({ offset: layer.spacing * 0.2 * rng.signed(), angle: (0.8 + 2 * looseness) * rng.signed() });
+    for (const [a, b] of hatchSegments(polygons, layer, { anchor: t.toScreen(0, 0), jitter })) {
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len === 0) continue;
+      const ux = (b[0] - a[0]) / len;
+      const uy = (b[1] - a[1]) / len;
+      const reach = w / 2;
+      add(
+        [
+          [a[0] - ux * reach, a[1] - uy * reach],
+          [b[0] + ux * reach, b[1] + uy * reach],
+        ],
+        { color: item.color, width: w, opacity: opacity * rng.range(0.8, 1.15), hardness: 0.05, texture: 0.15 },
+      );
+    }
+  }
 }
 
 /** An open arrowhead: two short lines back from the tip, `dir` pointing from the tip into the axis. */
@@ -231,12 +374,12 @@ function toStroke(points: readonly Vec2[], pen: Pen, pr: number, seed: number): 
     widthEnd: width,
     aspect: 1,
     angle: 0,
-    hardness: 0.8,
+    hardness: pen.hardness ?? 0.8,
     start: first!,
     segments: rest.map((end) => ({ end })),
     medium: "pencil",
     load: 1,
-    texture: 0.5,
+    texture: pen.texture ?? 0.5,
     seed: seed & 0x7fffffff,
   };
 }

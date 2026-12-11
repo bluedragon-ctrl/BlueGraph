@@ -8,6 +8,7 @@
  * Rows are kept by item id, so typing is never interrupted by a redraw.
  */
 import { compileFunction, type ExpressionError, type FunctionItem, type Scene } from "@bluegraph/core";
+import { fillErrorLine } from "./error-line.js";
 import { addFunction, removeItem, updateItem } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 
@@ -153,25 +154,11 @@ export function expressionError(expr: string): ExpressionError | null {
   return result.ok ? null : result.error;
 }
 
-/** Fills the error line: the message, then the text with the faulty part marked. */
+/** Shows `error` (or nothing) in the row's error line and marks the field. */
 function showError(row: Row, expr: string, error: ExpressionError | null): void {
-  const { error: p, expr: input } = row;
   row.li.classList.toggle("has-error", error !== null);
-  input.setAttribute("aria-invalid", String(error !== null));
-  p.replaceChildren();
-  p.hidden = error === null;
-  if (!error) return;
-  const doc = p.ownerDocument;
-  const message = el(doc, "span", "fn-error-message");
-  message.textContent = error.message;
-  const start = Math.max(0, Math.min(error.start, expr.length));
-  const end = Math.max(start, Math.min(error.end, expr.length));
-  const code = el(doc, "code", "fn-error-source");
-  const mark = el(doc, "mark", end > start ? "fn-error-range" : "fn-error-caret");
-  // A zero-width error (for example "incomplete" at the end) gets a caret mark.
-  mark.textContent = end > start ? expr.slice(start, end) : "​";
-  code.append(expr.slice(0, start), mark, expr.slice(end));
-  p.append(message, code);
+  row.expr.setAttribute("aria-invalid", String(error !== null));
+  fillErrorLine(row.error, expr, error);
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(doc: Document, tag: K, className: string): HTMLElementTagNameMap[K] {

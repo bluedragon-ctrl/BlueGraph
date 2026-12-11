@@ -1,6 +1,7 @@
 /**
  * Visual regression for the pencil look: the same scene at three neatness
- * levels on squared paper, and one on plain paper on a high-density screen.
+ * levels on squared paper, one on plain paper on a high-density screen, and
+ * one per shading style.
  * References are in __fixtures__/visual/pencil-*.png (see test-utils/visual.ts).
  *
  * After an intended change to the look, regenerate the references with
@@ -50,6 +51,47 @@ const CASES: Case[] = [
       items: [
         { id: "ln", kind: "function", expr: "ln(x)", color: "#7d3c98" },
         { id: "tan", kind: "function", expr: "tan(x)", color: "#d35400" },
+      ],
+    },
+  },
+  // Shading: hatching under a curve from x = 1 to 4.
+  {
+    name: "pencil-hatch",
+    width: 300,
+    height: 220,
+    scene: {
+      view: { xMin: -1, xMax: 5.5, yMin: -1, yMax: 4 },
+      items: [
+        { id: "under", kind: "region", shape: "between", f: "x^2/8 + 1", domain: { min: 1, max: 4 }, color: "#1f5fbf" },
+        { id: "curve", kind: "function", expr: "x^2/8 + 1", color: "#1f5fbf" },
+      ],
+    },
+  },
+  // Cross-hatching between two graphs from x = -1 to 2, where they cross.
+  {
+    name: "pencil-crosshatch",
+    width: 300,
+    height: 220,
+    scene: {
+      view: { xMin: -2.5, xMax: 3.5, yMin: -1, yMax: 5 },
+      neatness: 0.5,
+      items: [
+        { id: "between", kind: "region", shape: "between", f: "x^2", g: "x + 2", domain: { min: -1, max: 2 }, style: "crosshatch", color: "#d35400" },
+        { id: "parabola", kind: "function", expr: "x^2", color: "#1f5fbf" },
+        { id: "line", kind: "function", expr: "x + 2", color: "#c0392b" },
+      ],
+    },
+  },
+  // Smudged tone for a strict inequality (dashed boundary), hatching for a non-strict one (solid boundary).
+  {
+    name: "pencil-smudge",
+    width: 300,
+    height: 220,
+    scene: {
+      view: { xMin: -4, xMax: 4, yMin: -3, yMax: 3 },
+      items: [
+        { id: "above", kind: "region", shape: "inequality", inequality: "y > x/2 + 1", style: "smudge", color: "#7d3c98", tone: 0.6 },
+        { id: "below", kind: "region", shape: "inequality", inequality: "y <= -x^2/2 - 1", style: "hatch", angle: -45, color: "#117a8b" },
       ],
     },
   },
