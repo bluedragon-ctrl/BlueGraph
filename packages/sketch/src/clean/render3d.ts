@@ -4,7 +4,9 @@
  * z = f(x, y) as lit, meshed patches.
  *
  * Patches are painted back to front (painter's algorithm), which is right
- * for one surface and close enough where surfaces cross; the pencil look of
+ * for one surface and close enough where surfaces cross; where a surface
+ * meets a solid, its patches are placed by the solid's front (see
+ * `placeAgainstSolids`); the pencil look of
  * step 13 uses a depth buffer. A solid is painted as a whole at its mean
  * depth: its faces that turn towards the viewer, then its edges, so solids
  * in front cover the lines of those behind; the letters at the corners come last. Like the 2D renderer it only draws through the
@@ -31,7 +33,7 @@ import type { VectorContext2DLike } from "@bluegraph/pencil";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
 import type { CleanRenderResult, CleanTheme, ItemError } from "./render.js";
-import { dashPolyline, viewSolids, type SolidView } from "./solids3d.js";
+import { dashPolyline, frontDepth, viewSolids, type SolidView } from "./solids3d.js";
 
 /** Height of tick numbers and axis names in CSS pixels. */
 const FONT = 10;
@@ -273,6 +275,8 @@ interface Patch {
   depth: number;
   fill: string;
   mesh: string;
+  /** For a piece of a split patch: which sides (from point k to k + 1) are part of the patch's own outline; the others are hidden. */
+  sides?: boolean[];
 }
 
 /** Light from the upper left, a little in front; patches facing it are brightest. */
@@ -320,7 +324,7 @@ export function newellNormal(points: Vec3[]): Vec3 {
  */
 function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: SolidView[]): void {
   const layers: ({ depth: number; patch: Patch } | { depth: number; solid: SolidView })[] = [
-    ...patches.map((patch) => ({ depth: patch.depth, patch })),
+    ...placeAgainstSolids(patches, solids).map(({ patch, key }) => ({ depth: key, patch })),
     ...solids.map((solid) => ({ depth: solid.depth, solid })),
   ];
   layers.sort((a, b) => a.depth - b.depth);
@@ -350,8 +354,106 @@ function fillPatch(ctx: VectorContext2DLike, patch: Patch): void {
   ctx.closePath();
   ctx.fillStyle = patch.fill;
   ctx.fill();
+  const { sides } = patch;
+  if (!sides) {
+    ctx.strokeStyle = patch.mesh;
+    ctx.stroke();
+    return;
+  }
+  // A piece of a split patch: its inner sides in its own colour (that hides the seams), the patch's outline in the mesh colour.
+  ctx.strokeStyle = patch.fill;
+  ctx.stroke();
+  ctx.beginPath();
+  sides.forEach((own, k) => {
+    if (!own) return;
+    const a = patch.points[k]!;
+    const b = patch.points[(k + 1) % patch.points.length]!;
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  });
   ctx.strokeStyle = patch.mesh;
   ctx.stroke();
+}
+
+/** How often a patch that runs into a solid is split (each time into one piece per corner). */
+const SPLITS = 2;
+
+/**
+ * Where surface patches go among the solids in the painter's order. Mean
+ * depths are not enough where a surface meets a solid: a patch beside a
+ * solid can be nearer on average and still lie behind it. So a patch that
+ * overlaps a solid on the screen is compared with the solid's front there
+ * (the solid is convex), and goes just before or just after the solid. A
+ * patch that is partly in front and partly behind is split a few times, so
+ * the line where the surface goes into the solid comes out smooth.
+ */
+function placeAgainstSolids(patches: Patch[], solids: SolidView[]): { patch: Patch; key: number }[] {
+  const out: { patch: Patch; key: number }[] = [];
+  if (solids.length === 0) {
+    for (const patch of patches) out.push({ patch, key: patch.depth });
+    return out;
+  }
+  const bounds = solids.map((solid) => screenBounds(solid.faces.flatMap((f) => f.points)));
+  const place = (patch: Patch, level: number): void => {
+    const box = screenBounds(patch.points);
+    let key = patch.depth;
+    for (const [i, solid] of solids.entries()) {
+      const b = bounds[i]!;
+      if (box.maxX < b.minX || box.minX > b.maxX || box.maxY < b.minY || box.minY > b.maxY) continue;
+      let behind = 0;
+      let before = 0;
+      for (const [x, y, depth] of patch.points) {
+        const front = frontDepth(solid.body, x, y);
+        if (front === null) continue;
+        if (front > depth) behind++;
+        else before++;
+      }
+      if (behind > 0 && before > 0 && level < SPLITS) {
+        for (const piece of splitPatch(patch)) place(piece, level + 1);
+        return;
+      }
+      if (behind > before) key = Math.min(key, solid.depth - 1e-6);
+      else if (before > 0) key = Math.max(key, solid.depth + 1e-6);
+    }
+    out.push({ patch, key });
+  };
+  for (const patch of patches) place(patch, 0);
+  return out;
+}
+
+function screenBounds(points: readonly Projected[]): { minX: number; maxX: number; minY: number; maxY: number } {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of points) {
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+/** A patch cut into one piece per corner (corner, middle of the next side, middle of the patch, middle of the side before); the projection is parallel, so depths interpolate linearly. */
+function splitPatch(patch: Patch): Patch[] {
+  const { points } = patch;
+  const n = points.length;
+  const mid = (a: Projected, b: Projected): Projected => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+  const centre = points.reduce<Projected>((m, q) => [m[0] + q[0] / n, m[1] + q[1] / n, m[2] + q[2] / n], [0, 0, 0]);
+  const own = patch.sides ?? points.map(() => true);
+  return points.map((corner, k) => {
+    const next = points[(k + 1) % n]!;
+    const prev = points[(k + n - 1) % n]!;
+    const piece: Projected[] = [corner, mid(corner, next), centre, mid(prev, corner)];
+    return {
+      points: piece,
+      depth: piece.reduce((sum, q) => sum + q[2], 0) / 4,
+      fill: patch.fill,
+      mesh: patch.mesh,
+      sides: [own[k]!, false, false, own[(k + n - 1) % n]!],
+    };
+  });
 }
 
 /** The faces of a solid that turn towards the viewer, lit like surfaces. */

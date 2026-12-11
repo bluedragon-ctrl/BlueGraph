@@ -142,6 +142,22 @@ const CASES: Case[] = [
       ],
     },
   },
+  // A surface meeting solids: where it goes into the sphere and past the cylinder is decided by the solids' fronts, not by mean depths.
+  {
+    name: "surface-solids",
+    width: 400,
+    height: 340,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 },
+      camera: { azimuth: 50, elevation: 20, zoom: 1 },
+      items: [
+        { id: "wave", kind: "surface", expr: "3 + sin(x)*cos(y)", color: "#2e8b57" },
+        { id: "ball", kind: "solid", shape: "sphere", x: 0, y: 0, z: 3, radius: 2, color: "#c0392b" },
+        { id: "cyl", kind: "solid", shape: "cylinder", x: 2.5, y: -2.5, radius: 1, height: 6, color: "#7d3c98" },
+      ],
+    },
+  },
   {
     name: "solids-cut",
     width: 360,

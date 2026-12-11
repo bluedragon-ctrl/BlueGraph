@@ -59,9 +59,14 @@ export interface Corner {
   out: [number, number];
 }
 
-/** A convex body on the screen: per face, a x + b y + c·depth ≤ k inside. */
+/**
+ * A solid on the screen, for "what is in front of what": its faces that turn
+ * towards the viewer, and (made when first asked) the depth of its front
+ * per pixel over its bounding box.
+ */
 export interface Body {
-  planes: [number, number, number, number][];
+  faces: Projected[][];
+  grid?: { x0: number; y0: number; width: number; height: number; depth: Float32Array };
 }
 
 /** Darkness for a light that falls `lit` (0 … 1) straight onto a place: 1 is fully lit (bright), 0 is in shadow (dark). */
@@ -141,56 +146,68 @@ export function viewSolid(item: SolidItem, p: Projection, light: Vec3, mark = ""
     silhouettes: silhouettes(item, p),
     labels: corners.map((c) => cornerLabel(c, c.out)),
     corners,
-    body: bodyOf(mesh, projected),
+    body: { faces: faces.filter((f) => f.facing > 0).map((f) => f.points) },
     depth,
   };
 }
 
-/** The convex body of a mesh on the screen; the parallel projection keeps planes plane and the middle inside. */
-function bodyOf(mesh: SolidMesh, projected: Projected[]): Body {
-  const n = projected.length;
-  const middle = projected.reduce<[number, number, number]>((m, q) => [m[0] + q[0] / n, m[1] + q[1] / n, m[2] + q[2] / n], [0, 0, 0]);
-  const planes: Body["planes"] = [];
-  for (const face of mesh.faces) {
-    const points = face.corners.map((i) => projected[i]!);
-    let a = 0;
-    let b = 0;
-    let c = 0;
-    for (let i = 0; i < points.length; i++) {
-      const u = points[i]!;
-      const v = points[(i + 1) % points.length]!;
-      a += (u[1] - v[1]) * (u[2] + v[2]);
-      b += (u[2] - v[2]) * (u[0] + v[0]);
-      c += (u[0] - v[0]) * (u[1] + v[1]);
-    }
-    const length = Math.hypot(a, b, c);
-    if (length < 1e-12) continue;
-    [a, b, c] = [a / length, b / length, c / length];
-    const q = points[0]!;
-    let k = a * q[0] + b * q[1] + c * q[2];
-    // Orient so the middle of the body is inside.
-    if (a * middle[0] + b * middle[1] + c * middle[2] > k) [a, b, c, k] = [-a, -b, -c, -k];
-    planes.push([a, b, c, k]);
-  }
-  return { planes };
-}
-
 /** The depth of the front of a body at a point of the screen, or null where the body is not. */
 export function frontDepth(body: Body, x: number, y: number): number | null {
-  let near = Infinity;
-  let far = -Infinity;
-  for (const [a, b, c, k] of body.planes) {
-    const room = k - a * x - b * y;
-    if (Math.abs(c) < 1e-9) {
-      // A face seen edge-on bounds the body on the screen.
-      if (room < -1e-6) return null;
-    } else if (c > 0) {
-      near = Math.min(near, room / c);
-    } else {
-      far = Math.max(far, room / c);
+  const grid = (body.grid ??= frontGrid(body.faces));
+  const ix = Math.floor(x) - grid.x0;
+  const iy = Math.floor(y) - grid.y0;
+  if (ix < 0 || iy < 0 || ix >= grid.width || iy >= grid.height) return null;
+  const d = grid.depth[iy * grid.width + ix]!;
+  return d === -Infinity ? null : d;
+}
+
+/** Rasterises the front faces at one cell per pixel (tested at cell centres, a hair generously), nearest wins. */
+function frontGrid(faces: Projected[][]): NonNullable<Body["grid"]> {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const face of faces) {
+    for (const [x, y] of face) {
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
     }
   }
-  return near >= far - 1e-6 && Number.isFinite(near) ? near : null;
+  if (!(maxX >= minX)) return { x0: 0, y0: 0, width: 0, height: 0, depth: new Float32Array(0) };
+  const x0 = Math.floor(minX);
+  const y0 = Math.floor(minY);
+  const width = Math.floor(maxX) - x0 + 1;
+  const height = Math.floor(maxY) - y0 + 1;
+  const depth = new Float32Array(width * height).fill(-Infinity);
+  for (const face of faces) {
+    for (let k = 1; k + 1 < face.length; k++) {
+      const a = face[0]!;
+      const b = face[k]!;
+      const c = face[k + 1]!;
+      const area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+      if (Math.abs(area) < 1e-9) continue;
+      const cx0 = Math.max(0, Math.floor(Math.min(a[0], b[0], c[0])) - x0);
+      const cx1 = Math.min(width - 1, Math.floor(Math.max(a[0], b[0], c[0])) - x0);
+      const cy0 = Math.max(0, Math.floor(Math.min(a[1], b[1], c[1])) - y0);
+      const cy1 = Math.min(height - 1, Math.floor(Math.max(a[1], b[1], c[1])) - y0);
+      for (let iy = cy0; iy <= cy1; iy++) {
+        const py = y0 + iy + 0.5;
+        for (let ix = cx0; ix <= cx1; ix++) {
+          const px = x0 + ix + 0.5;
+          const wa = ((b[0] - px) * (c[1] - py) - (b[1] - py) * (c[0] - px)) / area;
+          const wb = ((px - a[0]) * (c[1] - a[1]) - (py - a[1]) * (c[0] - a[0])) / area;
+          const wc = 1 - wa - wb;
+          if (wa < -0.002 || wb < -0.002 || wc < -0.002) continue;
+          const d = wa * a[2] + wb * b[2] + wc * c[2];
+          const i = iy * width + ix;
+          if (d > depth[i]!) depth[i] = d;
+        }
+      }
+    }
+  }
+  return { x0, y0, width, height, depth };
 }
 
 /** Turns of the first direction tried for a letter, in degrees, in the order they are tried. */
