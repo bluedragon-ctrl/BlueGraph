@@ -1,6 +1,6 @@
 import { createScene, parseScene, type Scene } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
-import { PENCIL_COLORS, addFunction, nextItemId, removeItem, setView, updateItem } from "./scene-edit.js";
+import { PENCIL_COLORS, addFunction, nextItemId, removeItem, setNeatness, setPaper, setView, updateItem } from "./scene-edit.js";
 
 function valid(scene: Scene): Scene {
   const parsed = parseScene(scene);
@@ -61,5 +61,16 @@ describe("scene edits", () => {
     expect(setView(scene, { xMin: 0, xMax: 1e-9, yMin: 0, yMax: 1 })).toBe(scene);
     expect(setView(scene, { xMin: 0, xMax: Infinity, yMin: 0, yMax: 1 })).toBe(scene);
     expect(setView(scene, { xMin: -1, xMax: 1, yMin: -2, yMax: 2 }).view).toEqual({ xMin: -1, xMax: 1, yMin: -2, yMax: 2 });
+  });
+
+  it("sets neatness (clamped) and paper", () => {
+    const scene = createScene();
+    expect(setNeatness(scene, 0.3).neatness).toBe(0.3);
+    expect(setNeatness(scene, 2).neatness).toBe(1);
+    expect(setNeatness(scene, -1).neatness).toBe(0);
+    expect(setNeatness(scene, Number.NaN)).toBe(scene);
+    expect(setNeatness(scene, scene.neatness)).toBe(scene);
+    expect(valid(setPaper(scene, "plain")).paper).toBe("plain");
+    expect(setPaper(scene, scene.paper)).toBe(scene);
   });
 });

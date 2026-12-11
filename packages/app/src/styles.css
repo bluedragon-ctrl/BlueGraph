@@ -26,7 +26,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
 }
@@ -67,6 +68,17 @@ input {
   display: block;
   touch-action: none;
   cursor: grab;
+}
+
+/* The pencil picture lies over the clean drawing and fades in once it is ready. */
+.graph-pencil {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.graph-pencil.is-shown {
+  opacity: 1;
+  transition: opacity 0.2s ease-out;
 }
 
 .graph-canvas.is-dragging {
@@ -257,7 +269,8 @@ input {
 }
 
 .fn-add,
-.range-buttons button {
+.range-buttons button,
+.look-save {
   height: 36px;
   padding: 0 14px;
   border: 1px solid var(--line);
@@ -274,7 +287,8 @@ input {
 }
 
 .fn-add:hover,
-.range-buttons button:hover {
+.range-buttons button:hover,
+.look-save:hover:not(:disabled) {
   border-color: var(--accent);
 }
 
@@ -335,11 +349,187 @@ input {
   gap: 8px;
 }
 
+/* --- look: pencil or clean, paper, neatness, save --- */
+
+.look {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.look-switch {
+  display: inline-flex;
+  align-self: flex-start;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.look-switch button {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.look-switch button + button {
+  border-left: 1px solid var(--line);
+}
+
+.look-switch button[aria-checked="true"] {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.look-pencil {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.look-pencil[hidden] {
+  display: none;
+}
+
+.look-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.look-paper {
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.look-slider {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  max-width: 220px;
+}
+
+.look-neatness {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.look-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.look-save {
+  align-self: flex-start;
+}
+
+.look-save:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-.fn-expr:focus-visible {
+.fn-expr/* --- look: pencil or clean, paper, neatness, save --- */
+
+.look {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.look-switch {
+  display: inline-flex;
+  align-self: flex-start;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.look-switch button {
+  height: 34px;
+  padding: 0 16px;
+  border: 0;
+  background: var(--paper);
+  cursor: pointer;
+}
+
+.look-switch button + button {
+  border-left: 1px solid var(--line);
+}
+
+.look-switch button[aria-checked="true"] {
+  background: var(--accent);
+  color: #fff;
+  font-weight: 600;
+}
+
+.look-pencil {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.look-pencil[hidden] {
+  display: none;
+}
+
+.look-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.look-paper {
+  height: 32px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--ink);
+}
+
+.look-slider {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  max-width: 220px;
+}
+
+.look-neatness {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.look-ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+}
+
+.look-save {
+  align-self: flex-start;
+}
+
+.look-save:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+:focus-visible {
   outline: none;
 }

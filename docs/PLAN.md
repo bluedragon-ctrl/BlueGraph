@@ -22,6 +22,7 @@ that finishes the step.
 | Paper | Plain paper (fine grain) and squared school notebook paper (faint 5 mm squares). |
 | Neatness | A slider from ruler-precise to loose sketch (hand wobble, overshoot, small gaps). |
 | Shading | Hatching, cross-hatching (tone = number of layers and density), smudged tone. |
+| Clean ↔ pencil | "Pencil" or "Clean" is a viewing choice of the browser, not part of the scene. In the pencil look the clean drawing shows while the scene changes; the pencil picture is painted in a Web Worker after 250 ms without changes (and with no finger or button down) and fades in over it. On squared paper the axes lie on printed lines. |
 | View range | The 2D canvas shows exactly `scene.view` (x and y scales may differ). The app makes the scales equal when it first shows a scene and on "Reset view" / "Equal scale"; resizing keeps the scale and reveals more or less of the plane. |
 | Painting engine | Copy Vanbot's `packages/paint` into `packages/pencil`, noting the source commit (`bluedragon-ctrl/vanbot@5bfa49874e716e32a34ef820bf4c972a1403d901`). Free to tune it for graphs. |
 
@@ -99,7 +100,7 @@ gives the same picture, in the browser and in Node.
   *Done when:* reference image test and a screenshot.
 - [x] **5. App UI v1** – function list (add, edit, remove, colour, show/hide), view ranges, pan and zoom (mouse and touch), inline expression errors.
   *Done when:* works on desktop and phone; UI tests for the function list.
-- [ ] **6. Pencil look** – `packages/sketch`: geometry → strokes; ruler-straight axes, hand-drawn curves, neatness slider, coloured pencils, plain and squared notebook paper; pencil rendering in a Web Worker; clean ↔ pencil switch (auto-switch after interaction); PNG export.
+- [x] **6. Pencil look** – `packages/sketch`: geometry → strokes; ruler-straight axes, hand-drawn curves, neatness slider, coloured pencils, plain and squared notebook paper; pencil rendering in a Web Worker; clean ↔ pencil switch (auto-switch after interaction); PNG export.
   *Done when:* pencil reference images at three neatness levels; no stutter while dragging.
 - [ ] **7. 2D shading** – regions under a curve, between two curves, and inequalities (`y > 2x + 1`); hatching, cross-hatching, smudged tone; polygon clipping.
   *Done when:* reference image per shading style.

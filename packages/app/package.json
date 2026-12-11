@@ -14,6 +14,7 @@
   },
   "dependencies": {
     "@bluegraph/core": "*",
+    "@bluegraph/pencil": "*",
     "@bluegraph/sketch": "*"
   },
   "devDependencies": {
