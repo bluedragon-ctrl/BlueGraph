@@ -68,6 +68,13 @@ gives the same picture, in the browser and in Node.
 - `analyze` – zeros, extrema, intersections, so Claude can explain them.
 - `export` – PNG / scene JSON to a file.
 
+Step 8 implements `new_graph`, `set_view`, `add_function`, `add_region`,
+`update_item`, `remove_item`, `set_scene`, `get_graph` and `export`; the other
+tools come with the items they add (steps 10–16). Edits are checked before they
+are kept: a rejected edit changes nothing and explains why, so Claude can
+correct itself. `get_graph` renders the pencil look by default, sized so both
+axes have the same scale.
+
 ### Known risks
 
 1. **Pencil rendering speed.** Measured: ~130 ms for 30 pencil strokes (warm, Node). A hatched region or a 3D surface needs hundreds to thousands of strokes. Mitigation: clean renderer while interacting, pencil in a worker after a short pause, cache per item, maybe a cheaper dedicated hatch-line renderer.
@@ -108,7 +115,7 @@ gives the same picture, in the browser and in Node.
 
 ### Claude control
 
-- [ ] **8. MCP server** – `packages/mcp`: headless render with `@napi-rs/canvas`, scene tools from the list above, `get_graph` returns PNG; `.mcp.json` for Claude Code; `npm run mcp-config` for Claude Desktop; smoke test.
+- [x] **8. MCP server** – `packages/mcp`: headless render with `@napi-rs/canvas`, scene tools from the list above, `get_graph` returns PNG; `.mcp.json` for Claude Code; `npm run mcp-config` for Claude Desktop; smoke test.
   *Done when:* in Claude Code, "shade the area between x^2 and x+2" produces a correct picture.
 - [ ] **9. Live view** – the MCP server serves the app and pushes scene changes (SSE or WebSocket); edits made in the browser go back to the server so Claude sees them in `get_graph`.
   *Done when:* the browser updates while Claude works, and Claude sees the user's edits.

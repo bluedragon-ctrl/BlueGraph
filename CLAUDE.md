@@ -34,6 +34,8 @@ Node >= 20, npm workspaces. Run from the repo root:
 - `npm test` – vitest in every package.
 - `npm run build` – builds core, pencil, sketch, mcp (to `dist/`) and the app, in that order.
 - One package: `npm test -w @bluegraph/core` (same for `typecheck`, `build`).
+- `npm run build:mcp` – builds what the MCP server needs; `npm run smoke -w @bluegraph/mcp` then runs it over stdio.
+- `npm run mcp-config` – prints (or with `-- --write` adds) the Claude Desktop entry.
 
 Workspace packages resolve each other's TypeScript sources through the `source`
 export condition (tsconfig `customConditions`, vitest and Vite configs), so

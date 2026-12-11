@@ -63,3 +63,4 @@ export {
   type RegionShape,
   type ShadeOptions,
 } from "./region.js";
+export { PENCIL_COLORS, nextColor, nextItemId } from "./naming.js";
