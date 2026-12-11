@@ -210,6 +210,21 @@ describe("curves", () => {
     expect(s.updateItem("s1", { expr: "x*y" })).toMatchObject({ ok: true, message: "Updated s1: surface z = x*y (#1f5fbf)." });
   });
 
+  it("adds solids to 3D graphs and checks their numbers", () => {
+    const s = new GraphSession();
+    expect(errorsOf(s.addSolid({ shape: "cube" }))[0]).toMatch(/A solid belongs to a 3D graph/);
+    s.newGraph({ dimension: "3d" });
+    expect(s.addSolid({ shape: "cuboid", width: 4, x: 1 })).toMatchObject({ ok: true, id: "b1", message: "Added b1: cuboid at (1, 0, 0) (#1f5fbf)." });
+    expect(s.scene.items[0]).toMatchObject({ kind: "solid", shape: "cuboid", width: 4, labels: true });
+    expect(s.scene.items[0]).not.toHaveProperty("depth");
+    expect(errorsOf(s.addSolid({ shape: "sphere", radius: -1 }))[0]).toMatch(/radius/);
+    expect(errorsOf(s.addSolid({ shape: "prism", sides: 2 }))[0]).toMatch(/sides/);
+    expect(s.updateItem("b1", { shape: "cylinder", radius: 2, labels: false })).toMatchObject({ ok: true });
+    expect(errorsOf(s.updateItem("b1", { height: 0 }))[0]).toMatch(/height/);
+    expect(errorsOf(s.updateItem("b1", { expr: "x" }))[0]).toMatch(/A solid has no field "expr"/);
+    expect(s.scene.items[0]).toMatchObject({ shape: "cylinder", radius: 2, labels: false });
+  });
+
   it("keeps 2D and 3D items apart", () => {
     const s = new GraphSession();
     expect(s.addSurface({ expr: "x*y" })).toEqual({ ok: false, errors: ['A surface belongs to a 3D graph; start one with new_graph and dimension "3d".'] });

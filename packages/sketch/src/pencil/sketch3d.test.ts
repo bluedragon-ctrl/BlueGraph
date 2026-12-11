@@ -55,4 +55,45 @@ describe("3D pencil sketch", () => {
     const drawing = sketchScene(scene, { ...SIZE, pixelRatio: 2 });
     expect([drawing.width, drawing.height]).toEqual([720, 600]);
   });
+
+  describe("solids", () => {
+    const cube = { id: "c", kind: "solid" as const, shape: "cube" as const, side: 2, color: "#c0392b" };
+    const own = (drawing: ReturnType<typeof sketchScene>) => drawing.strokes.filter((s) => s.color === "#c0392b");
+
+    it("outlines a cube, with the hidden edges cut into short dashes", () => {
+      const drawing = sketchScene(sceneOf({ items: [{ ...cube, labels: false }] }), SIZE);
+      const strokes = own(drawing);
+      // Nine visible edges are long strokes; three hidden ones are many dashes.
+      expect(strokes.length).toBeGreaterThan(20);
+      expect(drawing.errors).toEqual([]);
+      const hidden = strokes.filter((s) => s.opacity < 0.8);
+      const shown = strokes.filter((s) => s.opacity >= 0.8);
+      expect(hidden.length).toBeGreaterThan(6);
+      expect(shown.length).toBeGreaterThanOrEqual(9);
+    });
+
+    it("writes the corner letters in graphite unless labels are off", () => {
+      const graphite = (labels: boolean) => sketchScene(sceneOf({ axes: false, grid: false, items: [{ ...cube, labels }] }), SIZE).strokes.filter((s) => s.color !== "#c0392b").length;
+      expect(graphite(true)).toBeGreaterThan(graphite(false) + 8);
+    });
+
+    it("draws the outline of round solids and keeps it where the solid is next to nothing", () => {
+      for (const shape of ["cylinder", "cone", "sphere"] as const) {
+        const drawing = sketchScene(sceneOf({ items: [{ id: "r", kind: "solid", shape, color: "#c0392b" }] }), SIZE);
+        expect(own(drawing).length, shape).toBeGreaterThan(5);
+      }
+    });
+
+    it("hides what is behind a solid, and tones it with the item's colour", () => {
+      const without = sketchScene(sceneOf({ items: [] }), SIZE);
+      const withSolid = sketchScene(sceneOf({ items: [{ ...cube, shape: "cuboid", width: 6, depth: 6, height: 6 }] }), SIZE);
+      expect(withSolid.strokes.length).toBeGreaterThan(without.strokes.length);
+      expect(own(withSolid).length).toBeGreaterThan(20);
+    });
+
+    it("is deterministic", () => {
+      const scene = sceneOf({ items: [cube, { id: "s", kind: "solid", shape: "sphere", x: 2, color: "#2e8b57" }] });
+      expect(sketchScene(scene, SIZE).strokes).toEqual(sketchScene(scene, SIZE).strokes);
+    });
+  });
 });

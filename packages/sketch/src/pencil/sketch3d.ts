@@ -14,10 +14,11 @@
  * pixel is kept too, so hatching is laid out on the page (like 2D hatching)
  * and follows the light. Everything is seeded from the scene and the item id.
  */
-import { dot, normalizeVector, sceneParams, type Box, type Projected, type Projection, type Scene, type SurfaceGrid, type SurfaceItem, type Vec2, type Vec3 } from "@bluegraph/core";
+import { dot, normalizeVector, sceneParams, type Box, type Projected, type Projection, type Scene, type ShadingStyle, type SurfaceGrid, type Vec2, type Vec3 } from "@bluegraph/core";
 import type { SanitizedStroke } from "@bluegraph/pencil";
 import { boxLayout, cachedSurface, lightDirection, newellNormal, type ScreenLine } from "../clean/render3d.js";
 import type { ItemError } from "../clean/render.js";
+import { darkness as toneOf1, dashPolyline, solidsOf, viewSolid, type SolidView } from "../clean/solids3d.js";
 import { pageDirection } from "../shading.js";
 import { handCurve, handLine, rulerLine } from "./hand.js";
 import { createRng, hashString, mixSeed, type Rng } from "./random.js";
@@ -29,6 +30,8 @@ const HIDE_BIAS = 0.035;
 const SAMPLE = 1.5;
 /** Contour lines per direction of a surface (the sampled grid has more). */
 const CONTOURS = 10;
+/** "Ignore no item" for visibility tests (-1 is the buffer's mark for pixels that hold nothing). */
+const NO_ITEM = -2;
 /** Visible pieces of lines shorter than this are dropped. */
 const MIN_PIECE = 2;
 
@@ -44,8 +47,15 @@ interface Raster {
   item: Int16Array;
 }
 
+/** What the tone of a surface or solid needs to know. */
+interface Shaded {
+  id: string;
+  color: string;
+  style: ShadingStyle;
+}
+
 interface Surface {
-  item: SurfaceItem;
+  item: Shaded;
   /** Bounding box of its pixels. */
   minX: number;
   maxX: number;
@@ -80,7 +90,17 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
   const light = lightDirection(p);
   const surfaces: Surface[] = [];
   const wires: { surface: Surface; lines: Vec3[][] }[] = [];
+  const bodies: { surface: Surface; index: number; view: SolidView }[] = [];
   for (const item of scene.items) {
+    if (item.kind === "solid" && item.visible) {
+      const index = surfaces.length;
+      const surface: Surface = { item, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      surfaces.push(surface);
+      const view = viewSolid(item, p, light);
+      fillSolid(raster, index, surface, view);
+      bodies.push({ surface, index, view });
+      continue;
+    }
     if (item.kind !== "surface" || !item.visible) continue;
     const geometry = cachedSurface(item, scene.box, params);
     if (!geometry.ok) {
@@ -125,6 +145,14 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
     }
   }
 
+  // Solids: outlines, hidden edges dashed, then the letters at the corners.
+  for (const { surface, index, view } of bodies) {
+    const rng = rngFor(`solid:${surface.item.id}`);
+    drawSolidLines(raster, index, view, surface.item.color, theme, looseness, rng, (pts, pen) => add(pts, pen, rng));
+    const pen = { color: theme.graphite, width: theme.labelWidth, opacity: 0.9 };
+    for (const label of view.labels) handwrite(label, pen, looseness, rng, (pts) => add(pts, pen, rng));
+  }
+
   // Ticks, numbers and axis names.
   if (scene.axes) {
     const rng = rngFor("labels");
@@ -145,10 +173,7 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
 
 // --- depth buffer ---------------------------------------------------------
 
-/** Darkness of a surface turned like `normal`: facing the light is bright, turned away is dark. */
-function darkness(normal: Vec3, light: Vec3): number {
-  return Math.min(1, 1.05 * (1 - Math.abs(dot(normal, light))) ** 1.25);
-}
+const darkness = toneOf1;
 
 /** Puts the lit patches of one surface into the buffer; normals are averaged at shared corners, so the tone is smooth. */
 function fillPatches(r: Raster, index: number, bounds: Surface, patches: readonly Vec3[][], p: Projection, light: Vec3): void {
@@ -212,7 +237,7 @@ function fillTriangle(r: Raster, index: number, bounds: Surface, a: Projected, b
 }
 
 /** Whether a point at `depth` is not behind something in the buffer (the nearest of its neighbours decides, so lines along an edge survive). */
-function seen(r: Raster, x: number, y: number, depth: number): boolean {
+function seen(r: Raster, x: number, y: number, depth: number, ignore = NO_ITEM): boolean {
   const cx = Math.floor(x);
   const cy = Math.floor(y);
   let blocker = Infinity;
@@ -221,7 +246,10 @@ function seen(r: Raster, x: number, y: number, depth: number): boolean {
       const ix = cx + dx;
       const iy = cy + dy;
       if (ix < 0 || iy < 0 || ix >= r.width || iy >= r.height) continue;
-      const d = r.depth[iy * r.width + ix]!;
+      const at = iy * r.width + ix;
+      // A body's own silhouette lies on its outermost pixels, which are nearer than it: they do not hide it.
+      if (r.item[at] === ignore) continue;
+      const d = r.depth[at]!;
       if (d < blocker) blocker = d;
     }
   }
@@ -229,14 +257,14 @@ function seen(r: Raster, x: number, y: number, depth: number): boolean {
 }
 
 /** The parts of the straight line a → b (parameters t0 … t1) that are not hidden. */
-function visibleParts(r: Raster, a: Projected, b: Projected): [number, number][] {
+function visibleParts(r: Raster, a: Projected, b: Projected, ignore = NO_ITEM): [number, number][] {
   const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
   const n = Math.max(1, Math.ceil(length / SAMPLE));
   const out: [number, number][] = [];
   let start = -1;
   for (let i = 0; i <= n; i++) {
     const t = i / n;
-    const ok = seen(r, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t);
+    const ok = seen(r, a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, ignore);
     if (ok && start < 0) start = t;
     if ((!ok || i === n) && start >= 0) {
       const end = ok ? t : (i - 1) / n;
@@ -352,7 +380,7 @@ interface HatchLayer {
 }
 
 /** The layers of a style: darker places get more of them. */
-function layersFor(style: SurfaceItem["style"]): HatchLayer[] {
+function layersFor(style: ShadingStyle): HatchLayer[] {
   if (style === "hatch") return [{ angle: 50, spacing: 5.5, from: 0.12, step: 0.14, classes: 4 }];
   return [
     { angle: 50, spacing: 6.5, from: 0.12, step: 0.1, classes: 3 },
@@ -452,5 +480,82 @@ function hatchSurface(r: Raster, index: number, surface: Surface, theme: PencilT
         }
       }
     }
+  }
+}
+
+// --- solids ---------------------------------------------------------------------
+
+/** Puts the faces of a solid into the buffer. */
+function fillSolid(r: Raster, index: number, bounds: Surface, view: SolidView): void {
+  for (const face of view.faces) {
+    const { points, darkness: tones } = face;
+    for (let i = 1; i + 1 < points.length; i++) fillTriangle(r, index, bounds, points[0]!, points[i]!, points[i + 1]!, tones[0]!, tones[i]!, tones[i + 1]!);
+  }
+}
+
+/** A polyline cut into the parts that are seen and the parts that are hidden (by anything but `ignore`), as screen points. */
+function splitVisibility(r: Raster, points: readonly Projected[], ignore: number): { seen: Vec2[][]; hidden: Vec2[][] } {
+  interface Piece {
+    visible: boolean;
+    from: Vec2;
+    to: Vec2;
+  }
+  const pieces: Piece[] = [];
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const at = (t: number): Vec2 => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    let t = 0;
+    const push = (visible: boolean, from: number, to: number) => {
+      if (to > from && ((to - from) * length >= MIN_PIECE || (from === 0 && to === 1))) pieces.push({ visible, from: at(from), to: at(to) });
+    };
+    for (const [t0, t1] of visibleParts(r, a, b, ignore)) {
+      push(false, t, t0);
+      push(true, t0, t1);
+      t = t1;
+    }
+    push(false, t, 1);
+  }
+  const out = { seen: [] as Vec2[][], hidden: [] as Vec2[][] };
+  let current: Vec2[] | null = null;
+  let state: boolean | null = null;
+  for (const piece of pieces) {
+    const last: Vec2 | undefined = current?.[current.length - 1];
+    if (current && state === piece.visible && last && Math.hypot(last[0] - piece.from[0], last[1] - piece.from[1]) < 0.75) {
+      current.push(piece.to);
+    } else {
+      current = [piece.from, piece.to];
+      state = piece.visible;
+      (piece.visible ? out.seen : out.hidden).push(current);
+    }
+  }
+  return out;
+}
+
+/**
+ * The lines of a solid: edges and rims (what is hidden is dashed), and the
+ * outline of round solids. Straight lines go along a ruler, curves are free-hand.
+ */
+function drawSolidLines(r: Raster, index: number, view: SolidView, color: string, theme: PencilTheme, looseness: number, rng: Rng, add: (points: Vec2[], pen: Pen) => void): void {
+  const seenPen: Pen = { color, width: theme.curveWidth, opacity: 0.95 };
+  const hiddenPen: Pen = { color, width: theme.curveWidth * 0.8, opacity: 0.6 };
+  const stroke = (points: Vec2[], pen: Pen) => {
+    if (points.length === 2) for (const piece of rulerLine(points[0]!, points[1]!, { looseness, rng })) add(piece, pen);
+    else for (const piece of handCurve(points, { looseness, rng })) add(piece, pen);
+  };
+  // An edge or rim: a run of segments that is not hidden by its own solid's faces (that is what dashes show) but by others'.
+  for (const run of view.runs) {
+    const { seen: shown, hidden } = splitVisibility(r, run.points, NO_ITEM);
+    for (const points of shown) stroke(points, seenPen);
+    for (const points of hidden) {
+      for (const dash of dashPolyline(points)) {
+        if (dash.length === 2) add(handLine(dash[0]!, dash[1]!, { looseness, rng }), hiddenPen);
+        else for (const piece of handCurve(dash, { looseness, rng })) add(piece, hiddenPen);
+      }
+    }
+  }
+  for (const line of view.silhouettes) {
+    for (const points of splitVisibility(r, line, index).seen) stroke(points, seenPen);
   }
 }

@@ -125,6 +125,23 @@ const CASES: Case[] = [
       items: [{ id: "bowl", kind: "surface", expr: "4 - (x^2 + y^2)/4", color: "#2e8b57" }],
     },
   },
+  // Solids: the faces towards the viewer, hidden edges dashed, outlines of the round ones, letters at the corners.
+  {
+    name: "solids",
+    width: 440,
+    height: 380,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: 0, zMax: 8 },
+      items: [
+        { id: "cube", kind: "solid", shape: "cube", x: -2.4, y: -2.4, side: 2, color: "#1f5fbf" },
+        { id: "pyr", kind: "solid", shape: "pyramid", x: 2.2, y: -2.4, side: 2.4, height: 3.5, color: "#c0392b" },
+        { id: "cyl", kind: "solid", shape: "cylinder", x: 2.4, y: 2.4, radius: 1, height: 3, color: "#7d3c98" },
+        { id: "cone", kind: "solid", shape: "cone", x: -2.4, y: 2.4, radius: 1.2, height: 3.5, color: "#2e8b57" },
+        { id: "ball", kind: "solid", shape: "sphere", x: 0, y: 0, z: 1.3, radius: 1.3, color: "#d68910" },
+      ],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {

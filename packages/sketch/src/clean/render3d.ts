@@ -29,6 +29,7 @@ import type { VectorContext2DLike } from "@bluegraph/pencil";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
 import type { CleanRenderResult, CleanTheme, ItemError } from "./render.js";
+import { dashPolyline, solidsOf, viewSolid, type SolidView } from "./solids3d.js";
 
 /** Height of tick numbers and axis names in CSS pixels. */
 const FONT = 10;
@@ -157,11 +158,15 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
     const rgb = parseColor(item.color);
     for (const corners of geometry.patches) patches.push(shadePatch(p, light, corners, rgb));
   }
+  const solids = solidsOf(scene).map((item) => viewSolid(item, p, light));
+  for (const view of solids) patches.push(...solidPatches(view));
   drawPatches(ctx, patches);
+  for (const view of solids) drawSolidLines(ctx, view);
 
   // Edges in front of the surfaces stay light, so the surface shows through.
   strokeLines(ctx, box.front, theme.axis, 0.7, 0.35);
   drawAxisLabels(ctx, box, theme);
+  drawCornerLabels(ctx, solids, theme);
   ctx.restore();
   return { errors };
 }
@@ -325,6 +330,57 @@ function drawPatches(ctx: VectorContext2DLike, patches: Patch[]): void {
   ctx.lineJoin = "round";
 }
 
+/** The faces of a solid that turn towards the viewer (a solid is convex, so none of them hides another), lit like surfaces. */
+function solidPatches(view: SolidView): Patch[] {
+  const rgb = parseColor(view.item.color);
+  return view.faces
+    .filter((face) => face.facing > 0)
+    .map((face) => {
+      const tone = face.darkness.reduce((a, b) => a + b, 0) / face.darkness.length;
+      const k = 1 - 0.5 * tone;
+      const fill = css(rgb.map((v) => v * k + (255 - v * k) * 0.35 * (1 - tone)) as [number, number, number]);
+      return { points: face.points, depth: face.points.reduce((sum, q) => sum + q[2], 0) / face.points.length, fill, mesh: fill };
+    });
+}
+
+/** Edges and rims of a solid (hidden ones dashed) and the outlines of round ones, in a darker shade of its colour. */
+function drawSolidLines(ctx: VectorContext2DLike, view: SolidView): void {
+  const rgb = parseColor(view.item.color).map((v) => v * 0.55) as [number, number, number];
+  ctx.strokeStyle = css(rgb);
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  for (const run of view.runs) if (run.visible) polyline(ctx, run.points);
+  for (const line of view.silhouettes) polyline(ctx, line);
+  ctx.stroke();
+  ctx.globalAlpha = 0.7;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (const run of view.runs) {
+    if (run.visible) continue;
+    for (const dash of dashPolyline(run.points)) polyline(ctx, dash);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+function polyline(ctx: VectorContext2DLike, points: readonly (readonly number[])[]): void {
+  points.forEach((q, i) => (i === 0 ? ctx.moveTo(q[0]!, q[1]!) : ctx.lineTo(q[0]!, q[1]!)));
+}
+
+/** The letters at the corners of solids, in the stroke font. */
+function drawCornerLabels(ctx: VectorContext2DLike, solids: SolidView[], theme: CleanTheme): void {
+  const labels = solids.flatMap((s) => s.labels);
+  if (labels.length === 0) return;
+  ctx.beginPath();
+  for (const label of labels) for (const stroke of textStrokes(label.text, label.x, label.y, label.size)) polyline(ctx, stroke);
+  ctx.strokeStyle = theme.background;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = theme.text;
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+}
+
 /** Whether two labels come closer than `gap` pixels. */
 function overlaps(a: BoxLabel, b: BoxLabel, gap = 8): boolean {
   return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.size + gap && b.y < a.y + a.size + gap;
@@ -423,7 +479,7 @@ function drawAxisLabels(ctx: VectorContext2DLike, box: BoxLayout, theme: CleanTh
  * (measured to the nearest side of the text). `reach` is how far the text
  * extends along `out`.
  */
-function placeOutside(text: string, size: number, at: readonly [number, number], out: readonly [number, number], gap: number): { label: BoxLabel; reach: number } {
+export function placeOutside(text: string, size: number, at: readonly [number, number], out: readonly [number, number], gap: number): { label: BoxLabel; reach: number } {
   const w = textWidth(text) * size;
   const extent = Math.abs(out[0]) * (w / 2) + Math.abs(out[1]) * (size / 2);
   const cx = at[0] + out[0] * (gap + extent);

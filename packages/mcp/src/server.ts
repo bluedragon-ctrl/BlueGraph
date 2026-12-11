@@ -5,7 +5,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
-import { EXPRESSION_FUNCTIONS } from "@bluegraph/core";
+import { EXPRESSION_FUNCTIONS, SOLID_SHAPES } from "@bluegraph/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -41,7 +41,10 @@ add_parametric for (x(t), y(t)) and add_polar for r = f(theta). The ranges of t 
 always drawn as a cube, seen through a camera (azimuth: degrees around the z-axis, 0 = looking from the x-axis,
 default 30; elevation: degrees above the xy-plane, default 25; zoom, default 1). add_surface draws z = f(x, y),
 such as "x^2 - y^2" or "sin(x)*cos(y)"; it is cut off at the top and bottom of the box. Parameters work in 3D too.
-A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces to 3D ones.
+add_solid draws a cube, cuboid, prism, pyramid, cylinder, cone or sphere standing at (x, y, z); corners get letters A, B, C, ...
+(S for an apex), hidden edges are dashed, round solids get an outline. Because the box is drawn as a cube, give the three axes
+equal ranges (for example -4 to 4 and z from 0 to 8) or the solids look stretched.
+A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces and solids to 3D ones.
 
 Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
 
@@ -236,6 +239,35 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
   );
 
   server.registerTool(
+    "add_solid",
+    {
+      title: "Add solid",
+      description:
+        'Draws a solid in a 3D graph (start one with new_graph and dimension "3d"). It stands on its base, whose middle is (x, y, z) (default the origin; for a sphere that is its middle). ' +
+        "Sizes by shape: cube: side; cuboid: width (along x), depth (along y), height; prism: sides (3 to 12, default 3), side (edge of the regular base), height; " +
+        "pyramid: sides (default 4), side, height; cylinder and cone: radius, height; sphere: radius. Sizes left out take a default. " +
+        "Corners get letters A, B, C, ... (bottom first, S for an apex) unless labels is false; edges hidden behind the solid are dashed.",
+      inputSchema: {
+        shape: z.enum(SOLID_SHAPES).describe("cube, cuboid, prism, pyramid, cylinder, cone or sphere."),
+        x: z.number().optional().describe("x of the middle of the base (default 0)."),
+        y: z.number().optional().describe("y of the middle of the base (default 0)."),
+        z: z.number().optional().describe("Height of the base (default 0)."),
+        side: z.number().positive().optional().describe("Edge of a cube, or of the regular base of a prism or pyramid (default 2)."),
+        width: z.number().positive().optional().describe("Cuboid: length along x (default 3)."),
+        depth: z.number().positive().optional().describe("Cuboid: length along y (default 2)."),
+        height: z.number().positive().optional().describe("Height (default 3; 2 for a cuboid)."),
+        radius: z.number().positive().optional().describe("Cylinder, cone and sphere (default 1; 1.5 for a sphere)."),
+        sides: z.number().int().min(3).max(12).optional().describe("Corners of the base of a prism (default 3) or pyramid (default 4)."),
+        labels: z.boolean().optional().describe("Letters at the corners (default true)."),
+        id: z.string().min(1).optional().describe("A name for the item (default b1, b2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
+        style: ShadingFields.style.describe("How the pencil look shades it: one layer of lines, crossing layers where it is darker, or a soft smudged tone (default crosshatch)."),
+      },
+    },
+    async (args) => edited(session, session.addSolid(args)),
+  );
+
+  server.registerTool(
     "add_parameter",
     {
       title: "Add parameter",
@@ -331,7 +363,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         "Giving a between-region an inequality (or an inequality region f) changes its kind. " +
         "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
         "labels x, y, text, color, visible; tangents f, at, color, visible; implicit curves equation, color, visible; " +
-        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, visible.",
+        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, visible; solids shape, x, y, z, side, width, depth, height, radius, sides, labels, color, style, visible.",
       inputSchema: {
         id: z.string().describe("The item to change."),
         expr: z.string().optional(),
@@ -352,6 +384,15 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         label: z.string().nullable().optional(),
         text: z.string().optional(),
         at: z.union([z.number(), z.string()]).optional(),
+        shape: z.enum(SOLID_SHAPES).optional().describe("Solid: its shape."),
+        z: z.number().optional().describe("Solid: height of the base."),
+        side: z.number().positive().optional().describe("Solid: edge of a cube, or of the base of a prism or pyramid."),
+        width: z.number().positive().optional().describe("Solid: cuboid length along x."),
+        depth: z.number().positive().optional().describe("Solid: cuboid length along y."),
+        height: z.number().positive().optional().describe("Solid: height."),
+        radius: z.number().positive().optional().describe("Solid: radius of a cylinder, cone or sphere."),
+        sides: z.number().int().min(3).max(12).optional().describe("Solid: corners of the base of a prism or pyramid."),
+        labels: z.boolean().optional().describe("Solid: letters at the corners."),
         color: z.string().optional().describe("Pencil colour as #rrggbb."),
         visible: z.boolean().optional().describe("Show or hide the item."),
         style: ShadingFields.style,
@@ -367,7 +408,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     "remove_item",
     {
       title: "Remove item",
-      description: "Removes an item (function, region, curve, parameter, point, label, tangent or surface) by id. A parameter that expressions still use cannot be removed.",
+      description: "Removes an item (function, region, curve, parameter, point, label, tangent, surface or solid) by id. A parameter that expressions still use cannot be removed.",
       inputSchema: { id: z.string() },
       annotations: { destructiveHint: true },
     },
