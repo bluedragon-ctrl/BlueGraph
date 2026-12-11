@@ -15,7 +15,7 @@ import { GraphSession, describeAnalysis, describeItem, sceneProblems, type EditR
 export const SERVER_NAME = "bluegraph";
 export const SERVER_VERSION = "0.1.0";
 
-export const INSTRUCTIONS = `BlueGraph draws 2D function graphs that look like coloured pencil on paper, for school students.
+export const INSTRUCTIONS = `BlueGraph draws function graphs in 2D and 3D that look like coloured pencil on paper, for school students.
 You edit a scene in maths coordinates; the server draws it. Call get_graph to look at the picture after your edits.
 
 Expression notation (English): decimal point (2.5), ^ for powers, implicit multiplication (2x, 3sin(x)), radians,
@@ -37,6 +37,13 @@ and minima, y-intercepts and intersections of the visible functions, so you can 
 Other curves: add_implicit for an equation in x and y ("x^2 + y^2 = 25", "y^2 = x^3 - x"; marching squares, so any equation works),
 add_parametric for (x(t), y(t)) and add_polar for r = f(theta). The ranges of t and theta are expressions (default 0 to 2*pi).
 
+3D: new_graph with dimension "3d" starts a 3D graph: a box with x, y and z ranges (xMin ... zMax, default -5 to 5),
+always drawn as a cube, seen through a camera (azimuth: degrees around the z-axis, 0 = looking from the x-axis,
+default 30; elevation: degrees above the xy-plane, default 25; zoom, default 1). add_surface draws z = f(x, y),
+such as "x^2 - y^2" or "sin(x)*cos(y)"; it is cut off at the top and bottom of the box. Parameters work in 3D too.
+A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces to 3D ones.
+3D graphs are drawn clean for now (their pencil look comes later).
+
 Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
 
 const DomainInput = z
@@ -47,10 +54,15 @@ const DomainInput = z
   .describe("Limit to min ≤ x ≤ max.");
 
 const ViewFields = {
-  xMin: z.number().optional().describe("Left edge of the visible plane."),
-  xMax: z.number().optional().describe("Right edge."),
-  yMin: z.number().optional().describe("Bottom edge."),
-  yMax: z.number().optional().describe("Top edge."),
+  xMin: z.number().optional().describe("2D: left edge of the visible plane. 3D: start of the box's x range."),
+  xMax: z.number().optional().describe("2D: right edge. 3D: end of the x range."),
+  yMin: z.number().optional().describe("2D: bottom edge. 3D: start of the y range."),
+  yMax: z.number().optional().describe("2D: top edge. 3D: end of the y range."),
+  zMin: z.number().optional().describe("3D only: bottom of the box."),
+  zMax: z.number().optional().describe("3D only: top of the box."),
+  azimuth: z.number().optional().describe("3D only: camera direction in degrees around the z-axis (0 = looking from the x-axis; default 30)."),
+  elevation: z.number().min(-90).max(90).optional().describe("3D only: camera height in degrees above the xy-plane (default 25; 90 = from straight above)."),
+  zoom: z.number().min(0.25).max(8).optional().describe("3D only: 1 fits the box (default), 2 is twice as large."),
   grid: z.boolean().optional().describe("Faint grid lines at the labelled ticks."),
   axes: z.boolean().optional().describe("Draw the x- and y-axis."),
   paper: z.enum(["plain", "squared"]).optional().describe("Plain paper or squared school notebook paper."),
@@ -65,8 +77,8 @@ const ShadingFields = {
 };
 
 const RenderFields = {
-  look: z.enum(["pencil", "clean"]).optional().describe("pencil (default): how the student sees it at rest; clean: the fast vector drawing."),
-  width: z.number().int().positive().optional().describe("Width in pixels; by default it follows the view so both axes have the same scale."),
+  look: z.enum(["pencil", "clean"]).optional().describe("pencil (default): how the student sees it at rest; clean: the fast vector drawing. 3D graphs are always clean for now."),
+  width: z.number().int().positive().optional().describe("Width in pixels; by default it follows the view so both axes have the same scale (3D: 720 × 600)."),
   height: z.number().int().positive().optional().describe("Height in pixels."),
 };
 
@@ -104,8 +116,10 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     "new_graph",
     {
       title: "New graph",
-      description: "Clears the graph and starts an empty 2D one. Unset settings take their defaults: x from -10 to 10, y from -7 to 7, grid and axes on, squared paper, neatness 0.7.",
-      inputSchema: ViewFields,
+      description:
+        'Clears the graph and starts an empty one, 2D unless dimension is "3d". Unset settings take their defaults: ' +
+        "2D: x from -10 to 10, y from -7 to 7; 3D: x, y and z from -5 to 5, azimuth 30, elevation 25, zoom 1; grid and axes on, squared paper, neatness 0.7.",
+      inputSchema: { dimension: z.enum(["2d", "3d"]).optional().describe("2d (default): graphs in the plane; 3d: surfaces in a box."), ...ViewFields },
       annotations: { destructiveHint: true, idempotentHint: true },
     },
     async (args) => edited(session, session.newGraph(args)),
@@ -115,7 +129,9 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     "set_view",
     {
       title: "Set view",
-      description: "Changes the visible part of the plane (any of xMin, xMax, yMin, yMax), the grid, axes, paper or neatness. Unset settings stay as they are.",
+      description:
+        "Changes the visible part of the plane (2D: any of xMin, xMax, yMin, yMax) or the box and camera (3D: xMin ... zMax, azimuth, elevation, zoom), " +
+        "the grid, axes, paper or neatness. Unset settings stay as they are. To switch between 2D and 3D use new_graph.",
       inputSchema: ViewFields,
       annotations: { idempotentHint: true },
     },
@@ -203,6 +219,20 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
       },
     },
     async ({ tMin, tMax, ...rest }) => edited(session, session.addPolar({ ...rest, ...(tMin !== undefined ? { tMin } : {}), ...(tMax !== undefined ? { tMax } : {}) })),
+  );
+
+  server.registerTool(
+    "add_surface",
+    {
+      title: "Add surface",
+      description: 'Draws the surface z = f(x, y) in a 3D graph (start one with new_graph and dimension "3d"), e.g. "x^2 - y^2" (saddle), "sin(x)*cos(y)", "sqrt(9 - x^2 - y^2)" (hemisphere). Parameters may be used.',
+      inputSchema: {
+        expr: z.string().describe('The right-hand side of z = ..., an expression in x and y. A leading "z =" is accepted.'),
+        id: z.string().min(1).optional().describe("A name for the item (default s1, s2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
+      },
+    },
+    async (args) => edited(session, session.addSurface(args)),
   );
 
   server.registerTool(
@@ -301,7 +331,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         "Giving a between-region an inequality (or an inequality region f) changes its kind. " +
         "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
         "labels x, y, text, color, visible; tangents f, at, color, visible; implicit curves equation, color, visible; " +
-        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible.",
+        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, visible.",
       inputSchema: {
         id: z.string().describe("The item to change."),
         expr: z.string().optional(),
@@ -337,7 +367,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     "remove_item",
     {
       title: "Remove item",
-      description: "Removes an item (function, region, parameter, point, label or tangent) by id. A parameter that expressions still use cannot be removed.",
+      description: "Removes an item (function, region, curve, parameter, point, label, tangent or surface) by id. A parameter that expressions still use cannot be removed.",
       inputSchema: { id: z.string() },
       annotations: { destructiveHint: true },
     },
@@ -354,7 +384,8 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         '{"id": "r1", "kind": "region", "shape": "between", "f": "x^2", "g": "0", "domain": {"min": 0, "max": 2}}]}. ' +
         'Regions: shape "between" with f and g, or shape "inequality" with inequality; optional color, style, tone, angle, domain, visible. ' +
         'Other items: {"kind": "parameter", "id": "a", "name": "a", "value": 2, "min": -5, "max": 5, "step": 0.1}, {"kind": "point", "id": "pt1", "x": "1", "y": "a", "label": "A"}, ' +
-        '{"kind": "label", "id": "l1", "x": 1, "y": 2, "text": "hello"}, {"kind": "tangent", "id": "t1", "f": "x^2", "at": "1"}, {"kind": "implicit", "id": "c1", "equation": "x^2 + y^2 = 25"}, {"kind": "parametric", "id": "c2", "x": "cos(t)", "y": "sin(t)", "tMin": "0", "tMax": "2*pi"}, {"kind": "polar", "id": "c3", "r": "1 + cos(theta)"}. Put parameters before the items that use them.',
+        '{"kind": "label", "id": "l1", "x": 1, "y": 2, "text": "hello"}, {"kind": "tangent", "id": "t1", "f": "x^2", "at": "1"}, {"kind": "implicit", "id": "c1", "equation": "x^2 + y^2 = 25"}, {"kind": "parametric", "id": "c2", "x": "cos(t)", "y": "sin(t)", "tMin": "0", "tMax": "2*pi"}, {"kind": "polar", "id": "c3", "r": "1 + cos(theta)"}. Put parameters before the items that use them. ' +
+        '3D: {"dimension": "3d", "box": {"xMin": -3, "xMax": 3, "yMin": -3, "yMax": 3, "zMin": -2, "zMax": 2}, "camera": {"azimuth": 30, "elevation": 25, "zoom": 1}, "items": [{"kind": "surface", "id": "s1", "expr": "x^2 - y^2"}]}.',
       inputSchema: { scene: z.record(z.string(), z.unknown()).describe("The scene document.") },
       annotations: { destructiveHint: true, idempotentHint: true },
     },
@@ -374,7 +405,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
       const image = renderScene(scene, { look: look as Look | undefined, width, height });
       const problems = sceneProblems(scene);
       const lines = [
-        `Picture: ${image.width} × ${image.height} px, ${look ?? "pencil"} look.`,
+        `Picture: ${image.width} × ${image.height} px, ${image.look} look${scene.dimension === "3d" && look !== "clean" ? " (3D graphs have no pencil look yet)" : ""}.`,
         scene.items.length > 0 ? `Items:\n${scene.items.map((i) => `- ${describeItem(i)}`).join("\n")}` : "The graph has no items yet.",
         ...(problems.length > 0 ? [`These items cannot be drawn:\n${problems.map((p) => `- ${p}`).join("\n")}`] : []),
         `Scene:\n${JSON.stringify(scene)}`,

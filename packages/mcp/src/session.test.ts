@@ -198,4 +198,39 @@ describe("curves", () => {
     expect(s.updateItem("c1", { r: "1" })).toMatchObject({ ok: false });
     expect(s.scene.items[2]).toMatchObject({ tMax: "3" });
   });
+
+  it("starts a 3D graph with a box and a camera, and draws surfaces in it", () => {
+    const s = new GraphSession();
+    s.addFunction({ expr: "x" });
+    const r = s.newGraph({ dimension: "3d", zMin: -2, zMax: 2, azimuth: 45 });
+    expect(r).toMatchObject({ ok: true, message: expect.stringContaining("New empty 3D graph, x from -5 to 5") });
+    expect(s.scene).toMatchObject({ dimension: "3d", items: [], box: { zMin: -2, zMax: 2 }, camera: { azimuth: 45, elevation: 25, zoom: 1 } });
+    expect(s.addSurface({ expr: "x^2 - y^2" })).toMatchObject({ ok: true, id: "s1" });
+    expect(s.addSurface({ expr: "x + w" })).toMatchObject({ ok: false, errors: [expect.stringMatching(/^s2: expression "x \+ w": .*\(add a parameter with that name first\)$/)] });
+    expect(s.updateItem("s1", { expr: "x*y" })).toMatchObject({ ok: true, message: "Updated s1: surface z = x*y (#1f5fbf)." });
+  });
+
+  it("keeps 2D and 3D items apart", () => {
+    const s = new GraphSession();
+    expect(s.addSurface({ expr: "x*y" })).toEqual({ ok: false, errors: ['A surface belongs to a 3D graph; start one with new_graph and dimension "3d".'] });
+    s.newGraph({ dimension: "3d" });
+    expect(errorsOf(s.addFunction({ expr: "x" }))[0]).toMatch(/A function belongs to a 2D graph/);
+    expect(s.addParameter({ name: "a" })).toMatchObject({ ok: true });
+  });
+
+  it("set_view moves the box and the camera of a 3D graph, and refuses 3D settings in 2D", () => {
+    const s = new GraphSession();
+    expect(errorsOf(s.setView({ zMax: 3 }))[0]).toMatch(/zMax belong to 3D graphs/);
+    s.newGraph({ dimension: "3d" });
+    expect(s.setView({ xMin: 0, zMax: 3, elevation: 60, zoom: 2 })).toMatchObject({ ok: true, message: expect.stringContaining("z from -5 to 3; camera azimuth 30°, elevation 60°, zoom 2") });
+    expect(s.scene.box).toEqual({ xMin: 0, xMax: 5, yMin: -5, yMax: 5, zMin: -5, zMax: 3 });
+    expect(s.setView({ elevation: 100 }).ok).toBe(false);
+    expect(s.setView({ zMin: 4 }).ok).toBe(false);
+  });
+
+  it("does not analyse 3D graphs", () => {
+    const s = new GraphSession();
+    s.newGraph({ dimension: "3d" });
+    expect(describeAnalysis(s.scene)).toMatch(/2D graphs/);
+  });
 });

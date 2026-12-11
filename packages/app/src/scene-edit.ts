@@ -3,7 +3,7 @@
  * these or the item edits of `@bluegraph/core` (shared with the MCP server)
  * and gets a new scene back; the old one is left untouched.
  */
-import type { Paper, Scene, View } from "@bluegraph/core";
+import type { Box, Camera, Paper, Scene, View } from "@bluegraph/core";
 
 /** Smallest and largest width or height of the view, so zooming cannot break the maths. */
 export const MIN_VIEW_SIZE = 1e-6;
@@ -34,4 +34,29 @@ export function setNeatness(scene: Scene, neatness: number): Scene {
 /** Sets the paper: plain or squared notebook paper. */
 export function setPaper(scene: Scene, paper: Paper): Scene {
   return paper === scene.paper ? scene : { ...scene, paper };
+}
+
+/** Whether `box` is usable: finite, ordered and not absurdly small or large on every axis. */
+export function isUsableBox(box: Box): boolean {
+  return (["x", "y", "z"] as const).every((a) => {
+    const min = box[`${a}Min`];
+    const max = box[`${a}Max`];
+    const size = max - min;
+    return Number.isFinite(min) && Number.isFinite(max) && size >= MIN_VIEW_SIZE && size <= MAX_VIEW_SIZE;
+  });
+}
+
+/** Sets the box of a 3D scene; an unusable box leaves the scene as it is. */
+export function setBox(scene: Scene, box: Box): Scene {
+  if (!isUsableBox(box)) return scene;
+  const b = scene.box;
+  if ((Object.keys(b) as (keyof Box)[]).every((k) => b[k] === box[k])) return scene;
+  return { ...scene, box: { ...box } };
+}
+
+/** Sets the camera of a 3D scene. */
+export function setCamera(scene: Scene, camera: Camera): Scene {
+  const c = scene.camera;
+  if (c.azimuth === camera.azimuth && c.elevation === camera.elevation && c.zoom === camera.zoom) return scene;
+  return { ...scene, camera: { ...camera } };
 }

@@ -3,9 +3,9 @@
  * once per animation frame) and turns mouse and touch gestures into view
  * changes in the scene.
  *
- * - drag with the mouse or one finger: pan
- * - mouse wheel or trackpad pinch: zoom around the pointer
- * - two fingers: pinch to zoom, move to pan
+ * - drag with the mouse or one finger: pan (3D: turn the box)
+ * - mouse wheel or trackpad pinch: zoom around the pointer (3D: zoom the camera)
+ * - two fingers: pinch to zoom, move to pan (3D: pinch to zoom)
  *
  * The canvas shows exactly `scene.view`. When it first gets a size the view is
  * widened so both axes have the same scale; later size changes keep the scale.
@@ -13,14 +13,15 @@
  * Two looks: "clean" shows only the fast vector drawing. "pencil" shows it
  * too while the scene changes (dragging, zooming, typing), and once things are
  * quiet for a moment asks the pencil worker for the pencil picture, which then
- * fades in over the clean one. Any change hides it again at once.
+ * fades in over the clean one. Any change hides it again at once. 3D graphs
+ * have no pencil look yet (step 13): they stay clean.
  */
-import { equalAspectView, type View } from "@bluegraph/core";
 import { renderClean } from "@bluegraph/sketch";
 import { IdleTimer } from "./idle-timer.js";
 import type { PencilClient } from "./pencil-client.js";
-import { dragView, pinchView, resizeView, wheelZoomFactor, zoomViewAt, type Point } from "./gestures.js";
-import { setView } from "./scene-edit.js";
+import { equalAspectView, zoomCamera, type Camera, type View } from "@bluegraph/core";
+import { dragView, orbitDrag, pinchCamera, pinchView, resizeView, wheelZoomFactor, zoomViewAt, type Point } from "./gestures.js";
+import { setCamera, setView } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 
 export type Look = "pencil" | "clean";
@@ -57,7 +58,8 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   const canvas = doc.createElement("canvas");
   canvas.className = "graph-canvas";
   canvas.setAttribute("role", "img");
-  canvas.setAttribute("aria-label", "Graph. Drag to move, scroll or pinch to zoom.");
+  const label = () => (store.scene.dimension === "3d" ? "3D graph. Drag to turn, scroll or pinch to zoom." : "Graph. Drag to move, scroll or pinch to zoom.");
+  canvas.setAttribute("aria-label", label());
   const overlay = doc.createElement("canvas");
   overlay.className = "graph-canvas graph-pencil";
   overlay.setAttribute("aria-hidden", "true");
@@ -80,11 +82,17 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     if (state !== "drawing") overlay.classList.remove("is-replaying");
   }
 
+  /** Whether the pencil picture is wanted: the pencil look, a worker, a size, and a 2D scene. */
+  function pencilWanted(): boolean {
+    return look === "pencil" && pencil !== null && width > 0 && height > 0 && store.scene.dimension === "2d";
+  }
+
   /** The scene or the size changed: show the clean drawing and start over with the pencil one. */
   function changed(): void {
     version++;
     schedule();
-    if (look === "pencil" && pencil && width > 0 && height > 0) {
+    canvas.setAttribute("aria-label", label());
+    if (pencilWanted()) {
       setPencilState("waiting");
       idle.poke();
     } else {
@@ -94,7 +102,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   }
 
   function startPencil(): void {
-    if (!pencil || look !== "pencil" || width === 0 || height === 0) return;
+    if (!pencil || !pencilWanted()) return;
     const started = version;
     const size = { width, height, pixelRatio: Math.min(PENCIL_MAX_PIXEL_RATIO, win.devicePixelRatio || 1) };
     setPencilState("drawing");
@@ -120,7 +128,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   }
 
   function replay(): void {
-    if (!pencil || look !== "pencil" || width === 0 || height === 0) return;
+    if (!pencil || !pencilWanted()) return;
     idle.cancel();
     version++;
     const started = version;
@@ -209,6 +217,12 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     store.update((s) => setView(s, change(s.view)));
   }
 
+  function changeCamera(change: (camera: Camera) => Camera): void {
+    store.update((s) => setCamera(s, change(s.camera)));
+  }
+
+  const is3d = () => store.scene.dimension === "3d";
+
   // --- pointers (mouse, pen, touch) ---
   const pointers = new Map<number, Point>();
   const local = (e: PointerEvent | WheelEvent): Point => {
@@ -229,11 +243,13 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     if (!previous) return;
     const current = local(e);
     if (pointers.size === 1) {
-      changeView((v) => dragView(v, width, height, previous, current));
+      if (is3d()) changeCamera((c) => orbitDrag(c, previous, current));
+      else changeView((v) => dragView(v, width, height, previous, current));
     } else if (pointers.size === 2) {
       // One finger moved; the other one stays where it was last seen.
       const other = [...pointers].find(([id]) => id !== e.pointerId)![1];
-      changeView((v) => pinchView(v, width, height, previous, other, current, other));
+      if (is3d()) changeCamera((c) => pinchCamera(c, previous, other, current, other));
+      else changeView((v) => pinchView(v, width, height, previous, other, current, other));
     }
     pointers.set(e.pointerId, current);
   });
@@ -257,7 +273,8 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
       // A trackpad pinch arrives as a wheel event with ctrlKey and small deltas.
       const factor = wheelZoomFactor(e.deltaY * scale * (e.ctrlKey ? 4 : 1));
       const at = local(e);
-      changeView((v) => zoomViewAt(v, width, height, at, factor));
+      if (is3d()) changeCamera((c) => zoomCamera(c, factor));
+      else changeView((v) => zoomViewAt(v, width, height, at, factor));
     },
     { passive: false },
   );
@@ -287,7 +304,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     async exportPng() {
       if (width === 0 || height === 0) return null;
       const size = { width, height, pixelRatio: EXPORT_PIXEL_RATIO };
-      if (look === "pencil" && pencil) {
+      if (look === "pencil" && pencil && !is3d()) {
         const result = await pencil.render(store.scene, size, "export");
         if (result?.png) return result.png;
       }

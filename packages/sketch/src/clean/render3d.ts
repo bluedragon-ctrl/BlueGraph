@@ -1,0 +1,404 @@
+/**
+ * The clean renderer of 3D scenes: the box with a grid on its back walls,
+ * tick numbers and axis names along three of its edges, and the surfaces
+ * z = f(x, y) as lit, meshed patches.
+ *
+ * Patches are painted back to front (painter's algorithm), which is right
+ * for one surface and close enough where surfaces cross; the pencil look of
+ * step 13 uses a depth buffer. Like the 2D renderer it only draws through the
+ * structural canvas types, so it runs in the browser, in a worker and in Node,
+ * and it is fast enough for every pointer move while orbiting.
+ */
+import {
+  createProjection,
+  cross,
+  dot,
+  normalizeVector,
+  sceneParams,
+  surfaceGeometry,
+  type Box,
+  type Params,
+  type Projected,
+  type Projection,
+  type Scene,
+  type SurfaceGeometry,
+  type SurfaceItem,
+  type Vec3,
+} from "@bluegraph/core";
+import type { VectorContext2DLike } from "@bluegraph/pencil";
+import { textStrokes, textWidth } from "./glyphs.js";
+import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
+import type { CleanRenderResult, CleanTheme, ItemError } from "./render.js";
+
+/** Height of tick numbers and axis names in CSS pixels. */
+const FONT = 10;
+const NAME_FONT = 13;
+/** Gap between an edge and its numbers, and the length of a tick mark. */
+const LABEL_GAP = 7;
+const TICK = 4;
+/** Smallest distance between labelled ticks along an edge, in pixels. */
+const MIN_TICK_SPACING = 28;
+/** Width of the mesh lines and their darkness relative to the surface colour. */
+const MESH_WIDTH = 0.6;
+const MESH_SHADE = 0.62;
+
+type Axis = 0 | 1 | 2;
+const AXIS_NAMES = ["x", "y", "z"] as const;
+
+/** A box edge: parallel to `axis`, at the given signs (±1) of the other two normalized coordinates. */
+interface Edge {
+  axis: Axis;
+  /** Normalized coordinates of the ends. */
+  from: Vec3;
+  to: Vec3;
+  /** The two faces it borders, as [axis, sign]. */
+  faces: [[Axis, number], [Axis, number]];
+}
+
+/** The twelve edges of the box [-1, 1]³. */
+const EDGES: Edge[] = (() => {
+  const out: Edge[] = [];
+  for (const axis of [0, 1, 2] as const) {
+    const [b, c] = ([0, 1, 2] as const).filter((a) => a !== axis) as [Axis, Axis];
+    for (const sb of [-1, 1]) {
+      for (const sc of [-1, 1]) {
+        const from = [0, 0, 0];
+        const to = [0, 0, 0];
+        from[axis] = -1;
+        to[axis] = 1;
+        from[b] = to[b] = sb;
+        from[c] = to[c] = sc;
+        out.push({ axis, from: from as unknown as Vec3, to: to as unknown as Vec3, faces: [[b, sb], [c, sc]] });
+      }
+    }
+  }
+  return out;
+})();
+
+interface Size {
+  width: number;
+  height: number;
+  pixelRatio: number;
+}
+
+/** Draws a 3D scene onto `ctx`; the caller has resolved the theme. */
+export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, theme: CleanTheme): CleanRenderResult {
+  const { width, height, pixelRatio } = size;
+  const p = createProjection(scene.box, scene.camera, width, height);
+  const params = sceneParams(scene);
+
+  ctx.save();
+  ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = theme.background;
+  ctx.fillRect(0, 0, width, height);
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  /** A face is at the back when its outward normal points away from the viewer. */
+  const isBack = ([axis, sign]: [Axis, number]) => sign * p.toViewer[axis] < 0;
+  const ticks = axisTicks(p);
+
+  if (scene.grid) drawWallGrid(ctx, p, ticks, isBack, theme);
+
+  // Edges behind the surfaces, and the outline of the box.
+  const front = EDGES.filter((e) => !isBack(e.faces[0]) && !isBack(e.faces[1]));
+  if (scene.axes) {
+    strokeEdges(ctx, p, EDGES.filter((e) => !front.includes(e)), theme.axis, 0.9, 1);
+  }
+
+  const errors: ItemError[] = [];
+  const patches: Patch[] = [];
+  const light = lightDirection(p);
+  for (const item of scene.items) {
+    if (item.kind !== "surface" || !item.visible) continue;
+    const geometry = cachedSurface(item, scene.box, params);
+    if (!geometry.ok) {
+      errors.push({ id: item.id, error: geometry.error });
+      continue;
+    }
+    const rgb = parseColor(item.color);
+    for (const corners of geometry.patches) patches.push(shadePatch(p, light, corners, rgb));
+  }
+  drawPatches(ctx, patches);
+
+  if (scene.axes) {
+    // Edges in front of the surfaces stay light, so the surface shows through.
+    strokeEdges(ctx, p, front, theme.axis, 0.7, 0.35);
+    drawAxisLabels(ctx, p, size, ticks, isBack, theme);
+  }
+  ctx.restore();
+  return { errors };
+}
+
+/** Surfaces sampled for recent pictures: orbiting changes only the camera, so they are reused. */
+const surfaceCache = new Map<string, SurfaceGeometry>();
+const SURFACE_CACHE_SIZE = 16;
+
+function cachedSurface(item: SurfaceItem, box: Box, params: Params): SurfaceGeometry {
+  const key = JSON.stringify([item.expr, box, params]);
+  let geometry = surfaceCache.get(key);
+  if (geometry) {
+    // Most recently used last.
+    surfaceCache.delete(key);
+  } else {
+    geometry = surfaceGeometry(item, box, params);
+    if (surfaceCache.size >= SURFACE_CACHE_SIZE) surfaceCache.delete(surfaceCache.keys().next().value!);
+  }
+  surfaceCache.set(key, geometry);
+  return geometry;
+}
+
+/** Tick steps per axis, from how long the axis looks on the screen. */
+function axisTicks(p: Projection): (TickStep | null)[] {
+  const { box } = p;
+  const spans = [box.xMax - box.xMin, box.yMax - box.yMin, box.zMax - box.zMin];
+  return ([0, 1, 2] as const).map((axis) => {
+    const unit: [number, number, number] = [0, 0, 0];
+    unit[axis] = 2;
+    // On-screen length of a full box side along this axis.
+    const pixels = Math.hypot(p.scale * dot(unit, p.right), p.scale * dot(unit, p.up));
+    if (pixels < MIN_TICK_SPACING) return null;
+    return niceStep((spans[axis]! * MIN_TICK_SPACING) / pixels);
+  });
+}
+
+/** World range of an axis. */
+function range(box: Box, axis: Axis): [number, number] {
+  return axis === 0 ? [box.xMin, box.xMax] : axis === 1 ? [box.yMin, box.yMax] : [box.zMin, box.zMax];
+}
+
+/** A world value of an axis in normalized coordinates (-1 … 1). */
+function toNormalized(box: Box, axis: Axis, value: number): number {
+  const [min, max] = range(box, axis);
+  return ((value - min) / (max - min)) * 2 - 1;
+}
+
+/** Faint lines at the ticks on the three walls at the back. */
+function drawWallGrid(ctx: VectorContext2DLike, p: Projection, ticks: (TickStep | null)[], isBack: (face: [Axis, number]) => boolean, theme: CleanTheme): void {
+  ctx.beginPath();
+  for (const axis of [0, 1, 2] as const) {
+    for (const sign of [-1, 1]) {
+      if (!isBack([axis, sign])) continue;
+      const [b, c] = ([0, 1, 2] as const).filter((a) => a !== axis) as [Axis, Axis];
+      // Lines across the wall at the ticks of b (running along c), and the other way round.
+      for (const [along, across] of [[b, c], [c, b]] as const) {
+        const tick = ticks[along];
+        if (!tick) continue;
+        const [min, max] = range(p.box, along);
+        for (const v of tickValues(min, max, tick.step)) {
+          const n = toNormalized(p.box, along, v);
+          if (Math.abs(n) > 0.999) continue;
+          const a = [0, 0, 0];
+          a[axis] = sign;
+          a[along] = n;
+          const bEnd = [...a];
+          a[across] = -1;
+          bEnd[across] = 1;
+          line(ctx, p.projectNormalized(a as unknown as Vec3), p.projectNormalized(bEnd as unknown as Vec3));
+        }
+      }
+    }
+  }
+  ctx.strokeStyle = theme.gridMajor;
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+}
+
+function line(ctx: VectorContext2DLike, a: Projected, b: Projected): void {
+  ctx.moveTo(a[0], a[1]);
+  ctx.lineTo(b[0], b[1]);
+}
+
+function strokeEdges(ctx: VectorContext2DLike, p: Projection, edges: Edge[], color: string, width: number, alpha: number): void {
+  if (edges.length === 0) return;
+  ctx.beginPath();
+  for (const e of edges) line(ctx, p.projectNormalized(e.from), p.projectNormalized(e.to));
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+interface Patch {
+  points: Projected[];
+  depth: number;
+  fill: string;
+  mesh: string;
+}
+
+/** Light from the upper left, a little in front; patches facing it are brightest. */
+function lightDirection(p: Projection): Vec3 {
+  const { right, up, toViewer } = p;
+  return normalizeVector([0.75 * up[0] - 0.35 * right[0] + 0.55 * toViewer[0], 0.75 * up[1] - 0.35 * right[1] + 0.55 * toViewer[1], 0.75 * up[2] - 0.35 * right[2] + 0.55 * toViewer[2]]);
+}
+
+/** Projects a patch and works out its colour: lit from the front, the underside paler. */
+function shadePatch(p: Projection, light: Vec3, corners: Vec3[], rgb: [number, number, number]): Patch {
+  const normalized = corners.map(([x, y, z]) => p.normalize(x, y, z));
+  const points = normalized.map((c) => p.projectNormalized(c));
+  const depth = points.reduce((sum, q) => sum + q[2], 0) / points.length;
+  const normal = normalizeVector(newellNormal(normalized));
+  const lambert = Math.abs(dot(normal, light));
+  const k = 0.5 + 0.5 * lambert;
+  // The normal points to the top of the surface (+z side): seen from below, show the paler underside.
+  const below = dot(normal, p.toViewer) < 0;
+  const lit = rgb.map((v) => v * k + (below ? (255 - v * k) * 0.45 : 0)) as [number, number, number];
+  const mesh = lit.map((v) => v * MESH_SHADE) as [number, number, number];
+  return { points, depth, fill: css(lit), mesh: css(mesh) };
+}
+
+/** The normal of a (possibly not flat) polygon, by Newell's method. */
+function newellNormal(points: Vec3[]): Vec3 {
+  let nx = 0;
+  let ny = 0;
+  let nz = 0;
+  for (let i = 0; i < points.length; i++) {
+    const a = points[i]!;
+    const b = points[(i + 1) % points.length]!;
+    nx += (a[1] - b[1]) * (a[2] + b[2]);
+    ny += (a[2] - b[2]) * (a[0] + b[0]);
+    nz += (a[0] - b[0]) * (a[1] + b[1]);
+  }
+  const n: Vec3 = [nx, ny, nz];
+  // Degenerate (a line): any normal will do.
+  return n[0] === 0 && n[1] === 0 && n[2] === 0 ? cross([1, 0, 0], [0, 1, 0]) : n;
+}
+
+/** Fills the patches back to front, each with its mesh lines (which also hide the seams between them). */
+function drawPatches(ctx: VectorContext2DLike, patches: Patch[]): void {
+  patches.sort((a, b) => a.depth - b.depth);
+  ctx.lineWidth = MESH_WIDTH;
+  // Plain joins: much cheaper than round ones for thousands of tiny outlines.
+  ctx.lineJoin = "miter";
+  for (const patch of patches) {
+    ctx.beginPath();
+    patch.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.closePath();
+    ctx.fillStyle = patch.fill;
+    ctx.fill();
+    ctx.strokeStyle = patch.mesh;
+    ctx.stroke();
+  }
+  ctx.lineJoin = "round";
+}
+
+interface Placed {
+  text: string;
+  /** Top-left corner, width and height. */
+  x: number;
+  y: number;
+  w: number;
+  size: number;
+}
+
+/** Whether two labels come closer than `gap` pixels. */
+function overlaps(a: Placed, b: Placed, gap = 8): boolean {
+  return a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.size + gap && b.y < a.y + a.size + gap;
+}
+
+/**
+ * Tick marks, numbers and the axis name along one edge per axis: for x and
+ * y the lowest edge of the outline, for z the leftmost one, unless it meets
+ * an x or y edge that looks upright (the box seen nearly along that axis):
+ * then the numbers would run into each other, so z goes to another edge.
+ * Numbers sit outside the box, away from its middle.
+ */
+function drawAxisLabels(ctx: VectorContext2DLike, p: Projection, size: { width: number; height: number }, ticks: (TickStep | null)[], isBack: (face: [Axis, number]) => boolean, theme: CleanTheme): void {
+  const centre = p.projectNormalized([0, 0, 0]);
+  const outline = EDGES.filter((e) => isBack(e.faces[0]) !== isBack(e.faces[1]));
+  const mid = (e: Edge) => {
+    const a = p.projectNormalized(e.from);
+    const b = p.projectNormalized(e.to);
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] as const;
+  };
+  const lowest = (edges: Edge[]) => edges.reduce<Edge | null>((best, e) => (!best || mid(e)[1] > mid(best)[1] ? e : best), null);
+  const leftmost = (edges: Edge[]) => edges.reduce<Edge | null>((best, e) => (!best || mid(e)[0] < mid(best)[0] ? e : best), null);
+  const xEdge = lowest(outline.filter((e) => e.axis === 0));
+  const yEdge = lowest(outline.filter((e) => e.axis === 1));
+  const zEdges = outline.filter((e) => e.axis === 2);
+  const touches = (e: Edge, other: Edge) => [e.from, e.to].some((c) => [other.from, other.to].some((d) => c.every((v, i) => v === d[i])));
+  /** An x or y edge that looks nearly upright (within 30°) would put its numbers in line with those of a z edge it touches. */
+  const upright = (e: Edge) => {
+    const a = p.projectNormalized(e.from);
+    const b = p.projectNormalized(e.to);
+    return Math.abs(b[0] - a[0]) < 0.5 * Math.hypot(b[0] - a[0], b[1] - a[1]);
+  };
+  const stacks = (e: Edge, other: Edge | null) => other !== null && upright(other) && touches(e, other);
+  const zEdge = leftmost(zEdges.filter((e) => !stacks(e, xEdge) && !stacks(e, yEdge))) ?? leftmost(zEdges);
+
+  const texts: Placed[] = [];
+  ctx.beginPath();
+  for (const [axis, edge] of [[0, xEdge], [1, yEdge], [2, zEdge]] as const) {
+    const tick = ticks[axis];
+    if (!tick || !edge) continue;
+    const a = p.projectNormalized(edge.from);
+    const b = p.projectNormalized(edge.to);
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 1) continue;
+    const dir = [(b[0] - a[0]) / length, (b[1] - a[1]) / length] as const;
+    // Perpendicular to the edge on the screen, pointing away from the middle of the box.
+    let out = [-dir[1], dir[0]] as const;
+    const m = mid(edge);
+    if (out[0] * (m[0] - centre[0]) + out[1] * (m[1] - centre[1]) < 0) out = [-out[0], -out[1]];
+
+    const [min, max] = range(p.box, axis);
+    let reach = 0;
+    for (const v of tickValues(min, max, tick.step)) {
+      const t = (toNormalized(p.box, axis, v) + 1) / 2;
+      const at = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] as const;
+      ctx.moveTo(at[0], at[1]);
+      ctx.lineTo(at[0] + out[0] * TICK, at[1] + out[1] * TICK);
+      const text = formatTick(v, tick);
+      const placed = placeOutside(text, FONT, at, out, LABEL_GAP);
+      reach = Math.max(reach, placed.reach);
+      // Where two edges meet, their end numbers could collide: the first one placed stays.
+      if (!texts.some((other) => overlaps(other, placed.label))) texts.push(placed.label);
+    }
+    // The name stays inside the picture, even if it has to come closer to the numbers.
+    const name = placeOutside(AXIS_NAMES[axis], NAME_FONT, m, out, LABEL_GAP + reach + 6).label;
+    name.x = Math.min(size.width - name.w - 2, Math.max(2, name.x));
+    name.y = Math.min(size.height - name.size - 2, Math.max(2, name.y));
+    texts.push(name);
+  }
+  ctx.strokeStyle = theme.axis;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.beginPath();
+  for (const label of texts) {
+    for (const stroke of textStrokes(label.text, label.x, label.y, label.size)) {
+      stroke.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    }
+  }
+  ctx.strokeStyle = theme.background;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.strokeStyle = theme.text;
+  ctx.lineWidth = 1.15;
+  ctx.stroke();
+}
+
+/**
+ * A text placed beyond `at` in the direction `out`, `gap` pixels from it
+ * (measured to the nearest side of the text). `reach` is how far the text
+ * extends along `out`.
+ */
+function placeOutside(text: string, size: number, at: readonly [number, number], out: readonly [number, number], gap: number): { label: Placed; reach: number } {
+  const w = textWidth(text) * size;
+  const extent = Math.abs(out[0]) * (w / 2) + Math.abs(out[1]) * (size / 2);
+  const cx = at[0] + out[0] * (gap + extent);
+  const cy = at[1] + out[1] * (gap + extent);
+  return { label: { text, x: cx - w / 2, y: cy - size / 2, w, size }, reach: 2 * extent };
+}
+
+function parseColor(hex: string): [number, number, number] {
+  const n = Number.parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function css([r, g, b]: [number, number, number]): string {
+  return `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+}

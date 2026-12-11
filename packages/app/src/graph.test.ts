@@ -108,4 +108,26 @@ describe("graph", () => {
     expect(render).toHaveBeenCalledTimes(1);
     expect(render.mock.calls[0]![1]).toMatchObject({ width: 600, height: 300 });
   });
+
+  it("turns a 3D graph when dragged, zooms it with the wheel and keeps it clean", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    canvas().setPointerCapture = () => {};
+    store.set({ ...createScene("3d"), seed: store.scene.seed });
+    expect(container.dataset.pencil).toBe("off");
+    expect(canvas().getAttribute("aria-label")).toMatch(/^3D graph/);
+    const view = store.scene.view;
+    const pointer = (type: string, x: number, y: number) =>
+      canvas().dispatchEvent(new PointerEvent(type, { pointerId: 1, pointerType: "mouse", button: 0, clientX: x, clientY: y, bubbles: true }));
+    pointer("pointerdown", 100, 100);
+    pointer("pointermove", 150, 80);
+    pointer("pointerup", 150, 80);
+    // Dragging right turns the box's front to the right; dragging up lowers the eye.
+    expect(store.scene.camera.azimuth).toBeCloseTo(30 - 50 * 0.4);
+    expect(store.scene.camera.elevation).toBeCloseTo(25 - 20 * 0.4);
+    expect(store.scene.view).toBe(view);
+    canvas().dispatchEvent(new WheelEvent("wheel", { deltaY: -200, clientX: 10, clientY: 10, bubbles: true, cancelable: true }));
+    expect(store.scene.camera.zoom).toBeGreaterThan(1);
+    await vi.advanceTimersByTimeAsync(50);
+    expect(render).not.toHaveBeenCalled();
+  });
 });

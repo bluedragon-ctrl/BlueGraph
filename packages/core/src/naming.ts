@@ -33,7 +33,7 @@ export function nextColor(scene: Pick<Scene, "items">): string {
 }
 
 /** Letters offered to new parameters, in this order. */
-const PARAMETER_LETTERS = "abcdkmnpqrstuvwzfghijlo";
+const PARAMETER_LETTERS = "abcdkmnpqrstuvwfghijlo";
 
 /** The first parameter letter no parameter uses yet (`a`, `b`, …), or null when all are taken. */
 export function nextParameterName(scene: Pick<Scene, "items">): string | null {

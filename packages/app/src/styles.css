@@ -463,6 +463,34 @@ select {
   display: none;
 }
 
+.look-switch button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.look-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* --- 2D / 3D: the switch, and the sections of one dimension --- */
+
+/* Its overflow is hidden (rounded corners), so it would shrink to nothing in the scrolling panel. */
+.dimension-switch {
+  flex-shrink: 0;
+}
+
+.panel-group {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+.panel-group[hidden] {
+  display: none;
+}
+
 .look-row {
   display: flex;
   align-items: center;

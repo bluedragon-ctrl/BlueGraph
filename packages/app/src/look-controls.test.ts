@@ -31,6 +31,19 @@ afterEach(() => {
 });
 
 describe("look controls", () => {
+  it("shows a 3D graph as clean, with a note, and goes back to the chosen look in 2D", () => {
+    const flat = store.scene;
+    store.set(createScene("3d"));
+    expect(lookButton("clean").getAttribute("aria-checked")).toBe("true");
+    expect(lookButton("pencil").disabled).toBe(true);
+    expect(q(".look-note").hidden).toBe(false);
+    expect(q(".look-pencil").hidden).toBe(true);
+    store.set(flat);
+    expect(lookButton("pencil").getAttribute("aria-checked")).toBe("true");
+    expect(lookButton("pencil").disabled).toBe(false);
+    expect(q(".look-note").hidden).toBe(true);
+  });
+
   it("shows the scene's paper and neatness", () => {
     expect(q<HTMLSelectElement>(".look-paper").value).toBe("squared");
     expect(Number(q<HTMLInputElement>(".look-neatness").value)).toBe(0.7);

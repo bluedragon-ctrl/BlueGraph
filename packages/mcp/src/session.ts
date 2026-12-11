@@ -13,6 +13,7 @@ import {
   addItem,
   analyzeScene,
   createScene,
+  dimensionProblem,
   formatValue,
   itemErrors,
   newFunction,
@@ -23,6 +24,7 @@ import {
   newPoint,
   newPolar,
   newRegion,
+  newSurface,
   newTangent,
   parseScene,
   patchFields,
@@ -34,6 +36,7 @@ import {
   type ExpressionError,
   type FunctionInput,
   type ImplicitInput,
+  type Dimension,
   type Item,
   type ItemPatch,
   type LabelInput,
@@ -45,19 +48,27 @@ import {
   type PolarInput,
   type RegionInput,
   type Scene,
+  type SurfaceInput,
   type TangentInput,
 } from "@bluegraph/core";
 
-export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, TangentInput } from "@bluegraph/core";
+export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, SurfaceInput, TangentInput } from "@bluegraph/core";
 
 /** The result of an edit: a one-line summary, or the problems that stopped it. */
 export type EditResult = { ok: true; message: string; id?: string } | { ok: false; errors: string[] };
 
 export interface ViewPatch {
+  /** 2D: the visible part of the plane. 3D: the box (with zMin, zMax). */
   xMin?: number;
   xMax?: number;
   yMin?: number;
   yMax?: number;
+  zMin?: number;
+  zMax?: number;
+  /** 3D: the camera. */
+  azimuth?: number;
+  elevation?: number;
+  zoom?: number;
   grid?: boolean;
   axes?: boolean;
   paper?: Paper;
@@ -91,6 +102,7 @@ function describeError(source: string, error: ExpressionError): string {
 export function describeItem(item: Item): string {
   if (item.kind === "parameter") return `${item.id}: parameter ${item.name} = ${item.value} (from ${item.min} to ${item.max}, step ${item.step})`;
   const hidden = item.visible ? "" : ", hidden";
+  if (item.kind === "surface") return `${item.id}: surface z = ${item.expr} (${item.color}${hidden})`;
   if (item.kind === "implicit") return `${item.id}: curve ${item.equation} (${item.color}${hidden})`;
   if (item.kind === "parametric") return `${item.id}: parametric curve x = ${item.x}, y = ${item.y} for ${item.tMin} ≤ t ≤ ${item.tMax} (${item.color}${hidden})`;
   if (item.kind === "polar") return `${item.id}: polar curve r = ${item.r} for ${item.tMin} ≤ theta ≤ ${item.tMax} (${item.color}${hidden})`;
@@ -105,6 +117,7 @@ export function describeItem(item: Item): string {
 
 /** The analysis of the visible functions as text: zeros, extrema, y-intercepts and intersections. */
 export function describeAnalysis(scene: Scene, options: AnalysisOptions = {}): string {
+  if (scene.dimension === "3d") return "analyze works on 2D graphs; this graph is 3D.";
   const analysis = analyzeScene(scene, options);
   const xMin = options.xMin ?? scene.view.xMin;
   const xMax = options.xMax ?? scene.view.xMax;
@@ -151,19 +164,22 @@ export class GraphSession {
     return id === undefined ? { ok: true, message } : { ok: true, message, id };
   }
 
-  /** An empty graph with the given settings (defaults for the rest). Keeps the seed. */
-  newGraph(settings: ViewPatch = {}): EditResult {
-    const { xMin, xMax, yMin, yMax, ...rest } = settings;
-    const base = createScene();
-    const view = { ...base.view, ...defined({ xMin, xMax, yMin, yMax }) };
-    return this.#commit({ ...base, seed: this.#scene.seed, ...defined(rest), view }, `New empty graph, ${describeView(view)}.`);
+  /** An empty graph (2D unless `dimension` is "3d") with the given settings (defaults for the rest). Keeps the seed. */
+  newGraph(settings: ViewPatch & { dimension?: Dimension } = {}): EditResult {
+    const { dimension = "2d", ...rest } = settings;
+    const base = createScene(dimension);
+    const wrong = wrongSettings(rest, dimension);
+    if (wrong) return { ok: false, errors: [wrong] };
+    const next = applyView({ ...base, seed: this.#scene.seed }, rest);
+    return this.#commit(next, `New empty ${dimension.toUpperCase()} graph, ${describeView(next)}.`);
   }
 
-  /** Changes some of the view settings. */
+  /** Changes some of the view settings: the view of a 2D graph, or the box and camera of a 3D one. */
   setView(patch: ViewPatch): EditResult {
-    const { xMin, xMax, yMin, yMax, ...rest } = patch;
-    const view = { ...this.#scene.view, ...defined({ xMin, xMax, yMin, yMax }) };
-    return this.#commit({ ...this.#scene, ...defined(rest), view }, `View set: ${describeView(view)}.`);
+    const wrong = wrongSettings(patch, this.#scene.dimension);
+    if (wrong) return { ok: false, errors: [wrong] };
+    const next = applyView(this.#scene, patch);
+    return this.#commit(next, `View set: ${describeView(next)}.`);
   }
 
   addFunction(input: FunctionInput): EditResult {
@@ -192,6 +208,11 @@ export class GraphSession {
     return this.#add(newPolar(this.#scene, input));
   }
 
+  addSurface(input: SurfaceInput): EditResult {
+    if (input.expr === undefined || input.expr.trim() === "") return { ok: false, errors: ["Give z as an expression in x and y, for example x^2 - y^2."] };
+    return this.#add(newSurface(this.#scene, input));
+  }
+
   addParameter(input: ParameterInput): EditResult {
     return this.#add(newParameter(this.#scene, input));
   }
@@ -214,6 +235,8 @@ export class GraphSession {
   }
 
   #add(item: Item): EditResult {
+    const misplaced = dimensionProblem(item.kind, this.#scene.dimension);
+    if (misplaced) return { ok: false, errors: [misplaced.replace("switch the graph to 3D first (dimension \"3d\")", "start one with new_graph and dimension \"3d\"")] };
     if (this.#has(item.id)) return { ok: false, errors: [`An item with id "${item.id}" already exists.`] };
     const problems = itemProblems(item, sceneParams(this.#scene));
     if (problems.length > 0) return { ok: false, errors: problems };
@@ -272,8 +295,34 @@ function newProblems(before: Scene, after: Scene): string[] {
   return sceneProblems(after).filter((p) => !old.has(p));
 }
 
-function describeView(v: { xMin: number; xMax: number; yMin: number; yMax: number }): string {
-  return `x from ${v.xMin} to ${v.xMax}, y from ${v.yMin} to ${v.yMax}`;
+function describeView(scene: Scene): string {
+  if (scene.dimension === "2d") {
+    const v = scene.view;
+    return `x from ${v.xMin} to ${v.xMax}, y from ${v.yMin} to ${v.yMax}`;
+  }
+  const b = scene.box;
+  const c = scene.camera;
+  return `x from ${b.xMin} to ${b.xMax}, y from ${b.yMin} to ${b.yMax}, z from ${b.zMin} to ${b.zMax}; camera azimuth ${c.azimuth}°, elevation ${c.elevation}°, zoom ${c.zoom}`;
+}
+
+/** Settings that a graph of `dimension` does not have, as an error, or null. */
+function wrongSettings(patch: ViewPatch, dimension: Dimension): string | null {
+  const only3d = (["zMin", "zMax", "azimuth", "elevation", "zoom"] as const).filter((k) => patch[k] !== undefined);
+  if (dimension === "2d" && only3d.length > 0) return `${only3d.join(", ")} belong to 3D graphs; this graph is 2D (start a 3D one with new_graph and dimension "3d").`;
+  return null;
+}
+
+/** The scene with the view settings of `patch`: x and y ranges go to the view (2D) or the box (3D). */
+function applyView(scene: Scene, patch: ViewPatch): Scene {
+  const { xMin, xMax, yMin, yMax, zMin, zMax, azimuth, elevation, zoom, ...rest } = patch;
+  const ranges = defined({ xMin, xMax, yMin, yMax });
+  if (scene.dimension === "2d") return { ...scene, ...defined(rest), view: { ...scene.view, ...ranges } };
+  return {
+    ...scene,
+    ...defined(rest),
+    box: { ...scene.box, ...ranges, ...defined({ zMin, zMax }) },
+    camera: { ...scene.camera, ...defined({ azimuth, elevation, zoom }) },
+  };
 }
 
 /** The fields of `o` that are not undefined. */

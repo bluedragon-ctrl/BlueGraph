@@ -1,6 +1,6 @@
 import { createViewTransform } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
-import { dragView, pinchView, resizeView, wheelZoomFactor, zoomViewAt } from "./gestures.js";
+import { dragView, orbitDrag, pinchCamera, pinchView, resizeView, wheelZoomFactor, zoomViewAt } from "./gestures.js";
 
 const view = { xMin: -10, xMax: 10, yMin: -5, yMax: 5 };
 const W = 400;
@@ -55,5 +55,13 @@ describe("gestures", () => {
     const t1 = createViewTransform(next, 200, 400);
     expect(t1.scaleX).toBeCloseTo(t0.scaleX, 9);
     expect(t1.scaleY).toBeCloseTo(t0.scaleY, 9);
+  });
+
+  it("orbits the camera with a drag and zooms it with a pinch", () => {
+    const camera = { azimuth: 30, elevation: 25, zoom: 1 };
+    expect(orbitDrag(camera, [0, 0], [10, 5])).toEqual({ azimuth: 26, elevation: 27, zoom: 1 });
+    expect(orbitDrag(camera, [0, 0], [0, 1000]).elevation).toBe(90);
+    expect(pinchCamera(camera, [0, 0], [100, 0], [0, 0], [200, 0]).zoom).toBe(2);
+    expect(pinchCamera(camera, [0, 0], [0, 0], [0, 0], [200, 0])).toBe(camera);
   });
 });

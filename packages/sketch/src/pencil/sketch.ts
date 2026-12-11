@@ -120,11 +120,18 @@ interface Pen {
   texture?: number;
 }
 
-/** Plans the pencil drawing of `scene`. */
+/**
+ * Plans the pencil drawing of `scene`. 3D scenes have no pencil look yet
+ * (step 13): they get blank paper, and the app and the MCP server show them
+ * clean.
+ */
 export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing {
   const { width, height } = options;
   const pr = options.pixelRatio ?? 1;
   const theme = { ...DEFAULT_PENCIL_THEME, ...options.theme };
+  if (scene.dimension === "3d") {
+    return { width: Math.round(width * pr), height: Math.round(height * pr), paper: theme.paper, squares: null, strokes: [], clips: [], errors: [] };
+  }
   const looseness = 1 - scene.neatness;
   const t = createViewTransform(scene.view, width, height);
   const layout = axisLayout(t);
