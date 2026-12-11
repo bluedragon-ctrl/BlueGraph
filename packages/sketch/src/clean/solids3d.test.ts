@@ -50,7 +50,7 @@ describe("viewSolid", () => {
     const l = light;
     const away = [-l[0], -l[1], -l[2]] as const;
     expect(solidDarkness(l, l)).toBe(0);
-    expect(solidDarkness(away, l)).toBe(1);
+    expect(solidDarkness(away, l)).toBeCloseTo(0.95);
     // A surface has two sides: the other side faces the light.
     expect(darkness(away, l)).toBe(0);
   });
@@ -66,7 +66,7 @@ describe("viewSolid", () => {
     const [bx, by] = centre(brightest);
     expect(dx).toBeGreaterThan(bx);
     expect(dy).toBeGreaterThan(by);
-    expect(mean(darkest)).toBeGreaterThan(0.9);
+    expect(mean(darkest)).toBeGreaterThan(0.85);
   });
 
   it("gives a nearer solid a larger depth", () => {

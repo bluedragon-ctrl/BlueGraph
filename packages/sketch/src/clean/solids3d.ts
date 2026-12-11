@@ -49,7 +49,8 @@ export interface SolidView {
 /** Darkness for a light that falls `lit` (0 … 1) straight onto a place: 1 is fully lit (bright), 0 is in shadow (dark). */
 function toneFor(lit: number): number {
   // Rounding can put `lit` a hair above 1, and a negative number to a fractional power is NaN.
-  return Math.min(1, 1.05 * Math.max(0, 1 - lit) ** 1.25);
+  // Half lit is about a third dark: only places turned well away from the light get dense tone.
+  return 0.95 * Math.max(0, 1 - lit) ** 1.6;
 }
 
 /**
