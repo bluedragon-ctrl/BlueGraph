@@ -12,6 +12,9 @@ drew while you watch in the browser.
 Status: 2D graphs, shading and the MCP server work; see
 [docs/PLAN.md](docs/PLAN.md) for the roadmap.
 
+Try it online: <https://bluedragon-ctrl.github.io/BlueGraph/> (the app on its
+own; drawing with Claude needs the local setup below).
+
 ## Getting started
 
 Node 20 or newer.
