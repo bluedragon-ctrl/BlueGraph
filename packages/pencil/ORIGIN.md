@@ -12,7 +12,9 @@ Vanbot.
 
 The engine's behaviour, media and papers are unchanged from that commit; the
 reference images in `src/__fixtures__/visual/` are Vanbot's, byte for byte.
-Tuning the pencil medium for graphs is planned for step 6 of `docs/PLAN.md`.
+The pencil look of step 6 uses the engine as it is: the tuning for graphs
+(stroke widths, opacities, hand wobble, a weaker paper relief in the finishing
+pass) lives in `@bluegraph/sketch`.
 
 ## Changes since copy
 

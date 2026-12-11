@@ -10,5 +10,5 @@
     // Build against the other packages' emitted declarations, not their sources.
     "customConditions": []
   },
-  "exclude": ["src/**/*.test.ts"]
+  "exclude": ["src/**/*.test.ts", "src/test-utils"]
 }

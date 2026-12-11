@@ -1,6 +1,7 @@
 /**
- * @bluegraph/sketch: scene geometry → pictures. For now the clean (vector)
- * renderer; geometry → pencil strokes follows in step 6. No DOM globals.
+ * @bluegraph/sketch: scene geometry → pictures. The clean (vector) renderer
+ * for interaction, and the pencil look: geometry → hand-drawn pencil strokes,
+ * painted with @bluegraph/pencil. No DOM globals.
  */
 import { CORE_PACKAGE } from "@bluegraph/core";
 
@@ -20,3 +21,14 @@ export {
 } from "./clean/render.js";
 export { GLYPHS, textStrokes, textWidth, type Glyph } from "./clean/glyphs.js";
 export { formatTick, niceStep, tickValues, type TickStep } from "./clean/ticks.js";
+export {
+  DEFAULT_PENCIL_THEME,
+  sketchScene,
+  type PaperSquares,
+  type PencilDrawing,
+  type PencilOptions,
+  type PencilTheme,
+} from "./pencil/sketch.js";
+export { drawPaper, pencilSteps, renderPencil, type PencilRenderOptions } from "./pencil/render.js";
+export { handCurve, handLine, rulerLine, resample, simplify, wobble } from "./pencil/hand.js";
+export { createRng, hashString, mixSeed, noise1D, type Rng } from "./pencil/random.js";

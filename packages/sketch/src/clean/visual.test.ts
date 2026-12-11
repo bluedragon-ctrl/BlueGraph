@@ -1,35 +1,20 @@
 /**
  * Visual regression for the clean renderer: renders a fixed set of scenes and
- * compares them with the reference PNGs in __fixtures__/visual/ (pattern from
- * @bluegraph/pencil's visual.test.ts).
+ * compares them with the reference PNGs in __fixtures__/visual/ (see
+ * test-utils/visual.ts).
  *
- * A tolerance of one level per channel absorbs rounding differences between
- * machines. Text uses the built-in stroke font, so no system fonts are
- * involved.
+ * Text uses the built-in stroke font, so no system fonts are involved.
  *
  * After an intended change to the look, regenerate the references with
  *   npm run test:visual:update -w @bluegraph/sketch
- * and look at the new PNGs before committing them. On a mismatch the actual
- * image and a diff (changed pixels in red) are written to visual-out/.
+ * and look at the new PNGs before committing them.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { parseScene, type Scene, type SceneInput } from "@bluegraph/core";
 import type { VectorContext2DLike } from "@bluegraph/pencil";
-import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
+import { createCanvas, type Canvas } from "@napi-rs/canvas";
 import { describe, expect, it } from "vitest";
+import { expectMatchesReference } from "../test-utils/visual.js";
 import { renderClean } from "./render.js";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const REF_DIR = join(HERE, "..", "__fixtures__", "visual");
-const OUT_DIR = join(HERE, "..", "..", "visual-out");
-const UPDATE = process.env.UPDATE_VISUAL === "1";
-
-/** A channel may differ by this much (rounding between machines) without counting as changed. */
-const CHANNEL_TOLERANCE = 1;
-/** Fraction of pixels allowed to exceed the tolerance. */
-const MAX_CHANGED = 0.001;
 
 interface Case {
   name: string;
@@ -99,41 +84,6 @@ function render(c: Case): { canvas: Canvas; errors: string[] } {
   return { canvas, errors: result.errors.map((e) => e.id) };
 }
 
-async function pixelsOf(png: Buffer): Promise<Uint8ClampedArray> {
-  const img = await loadImage(png);
-  const c = createCanvas(img.width, img.height);
-  const ctx = c.getContext("2d");
-  ctx.drawImage(img, 0, 0);
-  return ctx.getImageData(0, 0, img.width, img.height).data;
-}
-
-function diff(actual: Uint8ClampedArray, expected: Uint8ClampedArray, w: number, h: number): { changed: number; maxDelta: number; image: Canvas } {
-  const image = createCanvas(w, h);
-  const ctx = image.getContext("2d");
-  const out = ctx.createImageData(w, h);
-  let changed = 0;
-  let maxDelta = 0;
-  for (let i = 0; i < actual.length; i += 4) {
-    const d = Math.max(
-      Math.abs(actual[i]! - expected[i]!),
-      Math.abs(actual[i + 1]! - expected[i + 1]!),
-      Math.abs(actual[i + 2]! - expected[i + 2]!),
-      Math.abs(actual[i + 3]! - expected[i + 3]!),
-    );
-    maxDelta = Math.max(maxDelta, d);
-    // Faded reference underneath, changed pixels in red.
-    const grey = 192 + (expected[i]! + expected[i + 1]! + expected[i + 2]!) / 12;
-    const hit = d > CHANNEL_TOLERANCE;
-    if (hit) changed++;
-    out.data[i] = hit ? 255 : grey;
-    out.data[i + 1] = hit ? 0 : grey;
-    out.data[i + 2] = hit ? 0 : grey;
-    out.data[i + 3] = 255;
-  }
-  ctx.putImageData(out, 0, 0);
-  return { changed, maxDelta, image };
-}
-
 describe("clean renderer visual regression", () => {
   it("reports invalid expressions of visible items only", () => {
     expect(render(CASES.find((c) => c.name === "breaks-no-grid")!).errors).toEqual(["broken"]);
@@ -141,27 +91,7 @@ describe("clean renderer visual regression", () => {
 
   for (const c of CASES) {
     it(c.name, async () => {
-      const { canvas } = render(c);
-      const w = canvas.width;
-      const h = canvas.height;
-      const png = canvas.toBuffer("image/png");
-      const ref = join(REF_DIR, `${c.name}.png`);
-      if (UPDATE) {
-        mkdirSync(REF_DIR, { recursive: true });
-        writeFileSync(ref, png);
-        return;
-      }
-      if (!existsSync(ref)) expect.fail(`missing reference ${c.name}.png; run test:visual:update to create it`);
-      const actual = canvas.getContext("2d").getImageData(0, 0, w, h).data;
-      const expected = await pixelsOf(readFileSync(ref));
-      expect(expected.length).toBe(actual.length);
-      const d = diff(actual, expected, w, h);
-      if (d.changed > MAX_CHANGED * w * h) {
-        mkdirSync(OUT_DIR, { recursive: true });
-        writeFileSync(join(OUT_DIR, `${c.name}.png`), png);
-        writeFileSync(join(OUT_DIR, `${c.name}-diff.png`), d.image.toBuffer("image/png"));
-        expect.fail(`${c.name}: ${d.changed} pixels changed (max delta ${d.maxDelta}); see visual-out/${c.name}.png and ${c.name}-diff.png`);
-      }
+      await expectMatchesReference(c.name, render(c).canvas, "npm run test:visual:update -w @bluegraph/sketch");
     });
   }
 });

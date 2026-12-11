@@ -2,7 +2,7 @@
  * Pure edits of the scene document. Every UI action goes through one of these
  * and gets a new scene back; the old one is left untouched.
  */
-import type { FunctionItem, Item, Scene, View } from "@bluegraph/core";
+import type { FunctionItem, Item, Paper, Scene, View } from "@bluegraph/core";
 
 /** Coloured pencils for new functions, used in this order. */
 export const PENCIL_COLORS: readonly string[] = [
@@ -78,4 +78,16 @@ export function setView(scene: Scene, view: View): Scene {
   const v = scene.view;
   if (v.xMin === view.xMin && v.xMax === view.xMax && v.yMin === view.yMin && v.yMax === view.yMax) return scene;
   return { ...scene, view: { ...view } };
+}
+
+/** Sets how neat the pencil drawing is (0 = loose sketch, 1 = ruler-precise), clamped to that range. */
+export function setNeatness(scene: Scene, neatness: number): Scene {
+  if (!Number.isFinite(neatness)) return scene;
+  const value = Math.min(1, Math.max(0, neatness));
+  return value === scene.neatness ? scene : { ...scene, neatness: value };
+}
+
+/** Sets the paper: plain or squared notebook paper. */
+export function setPaper(scene: Scene, paper: Paper): Scene {
+  return paper === scene.paper ? scene : { ...scene, paper };
 }

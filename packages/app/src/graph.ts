@@ -9,32 +9,112 @@
  *
  * The canvas shows exactly `scene.view`. When it first gets a size the view is
  * widened so both axes have the same scale; later size changes keep the scale.
+ *
+ * Two looks: "clean" shows only the fast vector drawing. "pencil" shows it
+ * too while the scene changes (dragging, zooming, typing), and once things are
+ * quiet for a moment asks the pencil worker for the pencil picture, which then
+ * fades in over the clean one. Any change hides it again at once.
  */
 import { equalAspectView, type View } from "@bluegraph/core";
 import { renderClean } from "@bluegraph/sketch";
+import { IdleTimer } from "./idle-timer.js";
+import type { PencilClient } from "./pencil-client.js";
 import { dragView, pinchView, resizeView, wheelZoomFactor, zoomViewAt, type Point } from "./gestures.js";
 import { setView } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 
+export type Look = "pencil" | "clean";
+
+export interface GraphOptions {
+  /** The pencil worker; without one the graph stays clean. */
+  pencil?: PencilClient | null;
+  /** The look to start with (default pencil). */
+  look?: Look;
+  /** Quiet time before the pencil picture is started, in ms (default 250). */
+  pencilDelay?: number;
+}
+
 export interface GraphHandle {
   /** Sets the view to `view` widened to equal scale on both axes at the current canvas size. */
   fitView(view: View): void;
+  readonly look: Look;
+  setLook(look: Look): void;
+  /** The graph as a PNG in the current look, at twice the screen size; null if it has no size yet. */
+  exportPng(): Promise<Blob | null>;
   destroy(): void;
 }
 
-export function mountGraph(container: HTMLElement, store: SceneStore): GraphHandle {
+/** Device pixels per CSS pixel of exported pictures. */
+const EXPORT_PIXEL_RATIO = 2;
+/** The pencil picture is painted at most this sharp (phones have 3, which would make it slow). */
+const PENCIL_MAX_PIXEL_RATIO = 2;
+
+export function mountGraph(container: HTMLElement, store: SceneStore, options: GraphOptions = {}): GraphHandle {
   const doc = container.ownerDocument;
   const win = doc.defaultView!;
   const canvas = doc.createElement("canvas");
   canvas.className = "graph-canvas";
   canvas.setAttribute("role", "img");
   canvas.setAttribute("aria-label", "Graph. Drag to move, scroll or pinch to zoom.");
-  container.append(canvas);
+  const overlay = doc.createElement("canvas");
+  overlay.className = "graph-canvas graph-pencil";
+  overlay.setAttribute("aria-hidden", "true");
+  container.append(canvas, overlay);
   const ctx = canvas.getContext("2d")!;
 
+  const pencil = options.pencil ?? null;
+  let look: Look = options.look ?? "pencil";
   let width = 0;
   let height = 0;
   let frame = 0;
+  /** Bumped by every change; a pencil picture for an older one is thrown away. */
+  let version = 0;
+  const idle = new IdleTimer(options.pencilDelay ?? 250, startPencil);
+
+  /** "off" (clean look), "waiting" (for quiet), "drawing" (in the worker) or "shown". Read by tests and screenshots. */
+  function setPencilState(state: "off" | "waiting" | "drawing" | "shown"): void {
+    container.dataset.pencil = state;
+    overlay.classList.toggle("is-shown", state === "shown");
+  }
+
+  /** The scene or the size changed: show the clean drawing and start over with the pencil one. */
+  function changed(): void {
+    version++;
+    schedule();
+    if (look === "pencil" && pencil && width > 0 && height > 0) {
+      setPencilState("waiting");
+      idle.poke();
+    } else {
+      idle.cancel();
+      setPencilState("off");
+    }
+  }
+
+  function startPencil(): void {
+    if (!pencil || look !== "pencil" || width === 0 || height === 0) return;
+    const started = version;
+    const size = { width, height, pixelRatio: Math.min(PENCIL_MAX_PIXEL_RATIO, win.devicePixelRatio || 1) };
+    setPencilState("drawing");
+    pencil.render(store.scene, size, "view").then(
+      (result) => {
+        const bitmap = result?.bitmap;
+        if (!bitmap) return;
+        if (started !== version || look !== "pencil") {
+          bitmap.close();
+          return;
+        }
+        overlay.width = bitmap.width;
+        overlay.height = bitmap.height;
+        overlay.getContext("2d")!.drawImage(bitmap, 0, 0);
+        bitmap.close();
+        setPencilState("shown");
+      },
+      (error: unknown) => {
+        console.error("Pencil rendering failed:", error);
+        if (started === version) setPencilState("off");
+      },
+    );
+  }
 
   function draw(): void {
     frame = 0;
@@ -60,13 +140,15 @@ export function mountGraph(container: HTMLElement, store: SceneStore): GraphHand
     if (w === width && h === height) return;
     const [w0, h0] = [width, height];
     [width, height] = [w, h];
-    canvas.style.width = `${w}px`;
-    canvas.style.height = `${h}px`;
+    for (const c of [canvas, overlay]) {
+      c.style.width = `${w}px`;
+      c.style.height = `${h}px`;
+    }
     if (w > 0 && h > 0) {
       const view = store.scene.view;
       store.update((s) => setView(s, w0 > 0 && h0 > 0 ? resizeView(view, w0, h0, w, h) : equalAspectView(view, w, h)));
     }
-    schedule();
+    changed();
   }
 
   function changeView(change: (view: View) => View): void {
@@ -86,6 +168,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore): GraphHand
     pointers.set(e.pointerId, local(e));
     canvas.setPointerCapture(e.pointerId);
     canvas.classList.add("is-dragging");
+    idle.hold(true);
     e.preventDefault();
   });
   canvas.addEventListener("pointermove", (e) => {
@@ -103,7 +186,10 @@ export function mountGraph(container: HTMLElement, store: SceneStore): GraphHand
   });
   const release = (e: PointerEvent): void => {
     pointers.delete(e.pointerId);
-    if (pointers.size === 0) canvas.classList.remove("is-dragging");
+    if (pointers.size === 0) {
+      canvas.classList.remove("is-dragging");
+      idle.hold(false);
+    }
   };
   canvas.addEventListener("pointerup", release);
   canvas.addEventListener("pointercancel", release);
@@ -123,7 +209,9 @@ export function mountGraph(container: HTMLElement, store: SceneStore): GraphHand
     { passive: false },
   );
 
-  const unsubscribe = store.subscribe(schedule);
+  const unsubscribe = store.subscribe(changed);
+  container.dataset.look = look;
+  setPencilState("off");
   const resize = new win.ResizeObserver(syncSize);
   resize.observe(container);
   syncSize();
@@ -132,11 +220,35 @@ export function mountGraph(container: HTMLElement, store: SceneStore): GraphHand
     fitView(view) {
       if (width > 0 && height > 0) store.update((s) => setView(s, equalAspectView(view, width, height)));
     },
+    get look() {
+      return look;
+    },
+    setLook(next) {
+      if (next === look) return;
+      look = next;
+      container.dataset.look = look;
+      changed();
+    },
+    async exportPng() {
+      if (width === 0 || height === 0) return null;
+      const size = { width, height, pixelRatio: EXPORT_PIXEL_RATIO };
+      if (look === "pencil" && pencil) {
+        const result = await pencil.render(store.scene, size, "export");
+        if (result?.png) return result.png;
+      }
+      const out = doc.createElement("canvas");
+      out.width = width * EXPORT_PIXEL_RATIO;
+      out.height = height * EXPORT_PIXEL_RATIO;
+      renderClean(out.getContext("2d")!, store.scene, size);
+      return new Promise((resolve) => out.toBlob(resolve, "image/png"));
+    },
     destroy() {
       unsubscribe();
       resize.disconnect();
+      idle.cancel();
       if (frame !== 0) win.cancelAnimationFrame(frame);
       canvas.remove();
+      overlay.remove();
     },
   };
 }

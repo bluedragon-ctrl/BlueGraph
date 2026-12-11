@@ -1,0 +1,69 @@
+/**
+ * The messages between the app and the pencil worker, and the worker's job
+ * queue.
+ *
+ * Pencil pictures take a few hundred milliseconds. A picture for the view is
+ * out of date as soon as the next one is asked for, so a new view job cancels
+ * the view jobs before it (queued ones are skipped, a running one stops at its
+ * next batch of strokes). Export jobs are never cancelled.
+ */
+import type { Scene } from "@bluegraph/core";
+
+export type PencilPurpose = "view" | "export";
+
+export interface PencilRequest {
+  id: number;
+  purpose: PencilPurpose;
+  scene: Scene;
+  /** Size in CSS pixels and device pixels per CSS pixel. */
+  width: number;
+  height: number;
+  pixelRatio: number;
+}
+
+export type PencilResponse =
+  | { id: number; status: "done"; bitmap?: ImageBitmap; png?: Blob }
+  | { id: number; status: "cancelled" }
+  | { id: number; status: "failed"; message: string };
+
+export interface PencilJob extends PencilRequest {
+  /** Set when a newer view job makes this one pointless. */
+  cancelled: boolean;
+}
+
+export interface JobQueue {
+  submit(request: PencilRequest): void;
+}
+
+/**
+ * Runs jobs one at a time, in order. `run` gets each job (also cancelled
+ * ones, which it should answer at once) and should check `job.cancelled`
+ * between batches of work.
+ */
+export function createJobQueue(run: (job: PencilJob) => Promise<void>): JobQueue {
+  const queue: PencilJob[] = [];
+  let current: PencilJob | null = null;
+
+  async function pump(): Promise<void> {
+    if (current) return;
+    while (queue.length > 0) {
+      current = queue.shift()!;
+      try {
+        await run(current);
+      } finally {
+        current = null;
+      }
+    }
+  }
+
+  return {
+    submit(request) {
+      if (request.purpose === "view") {
+        for (const job of queue) if (job.purpose === "view") job.cancelled = true;
+        if (current?.purpose === "view") current.cancelled = true;
+      }
+      queue.push({ ...request, cancelled: false });
+      void pump();
+    },
+  };
+}

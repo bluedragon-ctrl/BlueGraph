@@ -16,7 +16,7 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:visual:update": "UPDATE_VISUAL=1 vitest run src/clean/visual.test.ts"
+    "test:visual:update": "UPDATE_VISUAL=1 vitest run visual.test.ts"
   },
   "dependencies": {
     "@bluegraph/core": "*",
