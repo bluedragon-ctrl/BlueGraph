@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "lib": ["ES2022"],
+    // Node types only for the tests (fs, path, crypto); the engine itself uses neither DOM nor Node globals.
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

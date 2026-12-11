@@ -7,6 +7,7 @@
   "type": "module",
   "workspaces": [
     "packages/core",
+    "packages/pencil",
     "packages/sketch",
     "packages/mcp",
     "packages/app"
@@ -16,7 +17,7 @@
   },
   "scripts": {
     "dev": "npm run dev -w @bluegraph/app",
-    "build": "npm run build -w @bluegraph/core -w @bluegraph/sketch -w @bluegraph/mcp -w @bluegraph/app",
+    "build": "npm run build -w @bluegraph/core -w @bluegraph/pencil -w @bluegraph/sketch -w @bluegraph/mcp -w @bluegraph/app",
     "test": "npm test --workspaces --if-present",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
