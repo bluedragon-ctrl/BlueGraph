@@ -15,6 +15,7 @@
 import {
   clipPolylineToBox,
   clipSolidMesh,
+  conicCone,
   faceNormals,
   revolutionGeometry,
   revolutionInside,
@@ -24,6 +25,7 @@ import {
   solidSilhouette,
   dot,
   type Box,
+  type ConicSection,
   type ExpressionError,
   type Params,
   type Projection,
@@ -39,6 +41,8 @@ import { placeOutside, type BoxLabel } from "./render3d.js";
 
 /** Height of the letters at corners, in CSS pixels. */
 export const CORNER_FONT = 13;
+/** The colour of the cone of a conic section. */
+export const CONE_COLOR = "#8795a3";
 /** Gap between a corner and its letter. */
 const CORNER_GAP = 3;
 /** Length of a dash and of the gap after it, in pixels, for hidden edges. */
@@ -61,10 +65,10 @@ export interface EdgeRun {
   visible: boolean;
 }
 
-/** A solid item: a basic solid or a solid of revolution. */
-export type BodyItem = SolidItem | RevolutionItem;
+/** A solid item: a basic solid, a solid of revolution, or the double cone of a conic section. */
+export type BodyItem = SolidItem | RevolutionItem | ConicSection;
 
-/** A line that belongs to a solid but is not one of its edges: the generating curve of a solid of revolution (on its surface) and its axis (through it). */
+/** A line that belongs to a solid but is not one of its edges: the generating curve of a solid of revolution (on its surface) and its axis (through it), or the axis of a cone. */
 export interface BodyMark {
   kind: "curve" | "axis";
   /** On the screen, cut to the box. */
@@ -73,6 +77,8 @@ export interface BodyMark {
 
 export interface SolidView {
   item: BodyItem;
+  /** The colour it is drawn in: its own, but a conic's cone is a neutral grey, so the section on it stands out. */
+  color: string;
   /** Whether the solid is convex (a basic solid): then its faces turned towards the viewer do not cover each other. */
   convex: boolean;
   mesh: SolidMesh;
@@ -140,9 +146,9 @@ export function halfBox(p: Projection): Vec3 {
   return [(box.xMax - box.xMin) / 2, (box.yMax - box.yMin) / 2, (box.zMax - box.zMin) / 2];
 }
 
-/** The visible solids of a scene, solids of revolution included. */
+/** The visible solids of a scene, solids of revolution and the cones of conic sections included. */
 export function solidsOf(scene: Scene): BodyItem[] {
-  return scene.items.filter((i): i is BodyItem => (i.kind === "solid" || i.kind === "revolution") && i.visible);
+  return scene.items.filter((i): i is BodyItem => (i.kind === "solid" || i.kind === "revolution" || (i.kind === "section" && i.shape === "conic")) && i.visible);
 }
 
 /** Whether a solid gets letters at its corners. */
@@ -169,6 +175,29 @@ export function revolutionBody(item: RevolutionItem, box: Box, params: Params): 
     if (revolutionCache.size >= REVOLUTION_CACHE_SIZE) revolutionCache.delete(revolutionCache.keys().next().value!);
   }
   revolutionCache.set(key, entry);
+  return entry;
+}
+
+/** The double cone of a conic section, cut to the box, with its outline for a view and its axis (cached like solids of revolution). */
+interface ConeBody {
+  mesh: SolidMesh;
+  silhouette: (box: Box, toViewer: Vec3) => Vec3[][];
+  axisLine: [Vec3, Vec3];
+}
+
+const coneCache = new Map<string, ConeBody>();
+
+export function coneBody(item: ConicSection, box: Box): ConeBody {
+  const key = JSON.stringify([item.x, item.y, item.z, item.height, item.radius, box]);
+  let entry = coneCache.get(key);
+  if (entry) {
+    coneCache.delete(key);
+  } else {
+    const cone = conicCone(item);
+    entry = { mesh: clipSolidMesh(cone.mesh, box, cone.inside), silhouette: cone.silhouette, axisLine: cone.axisLine };
+    if (coneCache.size >= REVOLUTION_CACHE_SIZE) coneCache.delete(coneCache.keys().next().value!);
+  }
+  coneCache.set(key, entry);
   return entry;
 }
 
@@ -212,11 +241,22 @@ export function viewSolid(item: SolidItem, p: Projection, light: Vec3, mark?: st
 export function viewSolid(item: BodyItem, p: Projection, light: Vec3, mark?: string, params?: Params): SolidView | null;
 export function viewSolid(item: BodyItem, p: Projection, light: Vec3, mark = "", params: Params = {}): SolidView | null {
   let mesh: SolidMesh;
-  let shape: RevolutionShape | null = null;
+  /** A body that need not be convex: its outline for the view, and the lines drawn with it. */
+  let round: { outline: Vec3[][]; marks: { kind: BodyMark["kind"]; line: readonly Vec3[] }[] } | null = null;
   if (item.kind === "revolution") {
     const body = revolutionBody(item, p.box, params);
     if (!body.ok) return null;
-    ({ mesh, shape } = body.body);
+    const shape: RevolutionShape = body.body.shape;
+    mesh = body.body.mesh;
+    round = {
+      outline: revolutionSilhouette(shape, p.box, p.toViewer),
+      marks: item.curve ? [{ kind: "curve", line: shape.curve }, { kind: "axis", line: shape.axisLine }] : [],
+    };
+  } else if (item.kind === "section") {
+    // The double cone of a conic section, with its axis.
+    const cone = coneBody(item, p.box);
+    mesh = cone.mesh;
+    round = { outline: cone.silhouette(p.box, p.toViewer), marks: [{ kind: "axis", line: cone.axisLine }] };
   } else {
     // Like surfaces, solids are cut at the walls of the box.
     mesh = clipSolidMesh(solidMesh(item), p.box);
@@ -231,10 +271,12 @@ export function viewSolid(item: BodyItem, p: Projection, light: Vec3, mark = "",
   });
   const depth = projected.length === 0 ? 0 : projected.reduce((sum, q) => sum + q[2], 0) / projected.length;
   const corners = cornersOf(mesh, projected, mark);
-  const body: Body = { faces: faces.filter((f) => f.facing > 0).map((f) => f.points), ...(shape ? { cell: 2 } : {}) };
-  if (!shape) {
+  const body: Body = { faces: faces.filter((f) => f.facing > 0).map((f) => f.points), ...(round ? { cell: 2 } : {}) };
+  const color = item.kind === "section" ? CONE_COLOR : item.color;
+  if (!round) {
     return {
       item,
+      color,
       convex: true,
       mesh,
       faces,
@@ -248,20 +290,15 @@ export function viewSolid(item: BodyItem, p: Projection, light: Vec3, mark = "",
     };
   }
   const lines = (world: readonly Vec3[]) => clipPolylineToBox(world, p.box).map((line) => line.map(([x, y, z]) => p.project(x, y, z)));
-  const curve = item.kind === "revolution" && item.curve;
   return {
     item,
+    color,
     convex: false,
     mesh,
     faces,
     runs: mesh.creases.flatMap((line) => splitByDepth(body, line.map((i) => projected[i]!))),
-    silhouettes: silhouettes(revolutionSilhouette(shape, p.box, p.toViewer), p).flatMap((line) => splitByDepth(body, line).flatMap((run) => (run.visible ? [run.points] : []))),
-    marks: curve
-      ? [
-          ...lines(shape.curve).map((points) => ({ kind: "curve" as const, points })),
-          ...lines(shape.axisLine).map((points) => ({ kind: "axis" as const, points })),
-        ]
-      : [],
+    silhouettes: silhouettes(round.outline, p).flatMap((line) => splitByDepth(body, line).flatMap((run) => (run.visible ? [run.points] : []))),
+    marks: round.marks.flatMap(({ kind, line }) => lines(line).map((points) => ({ kind, points }))),
     labels: [],
     corners: [],
     body,

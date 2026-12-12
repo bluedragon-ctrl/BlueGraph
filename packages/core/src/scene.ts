@@ -335,6 +335,87 @@ export const RevolutionItemSchema = z
   })
   .strict();
 
+/** The kinds of section: a plane cut of a solid, slices of a surface, and a cone cut by a plane. */
+export const SECTION_SHAPES = ["cut", "slice", "conic"] as const;
+
+/** Defaults of a new conic section: each half of the double cone is `height` tall with `radius` at its end; the plane is `distance` from the apex. */
+export const CONIC_DEFAULTS = { height: 4, radius: 2, tilt: 0, distance: 1.5 } as const;
+
+const sectionFields = {
+  id: z.string().min(1),
+  kind: z.literal("section"),
+  color: ColorSchema.default("#c0392b"),
+  /** How the shaded section (a cut's polygon, the inside of a conic) is drawn in the pencil look. */
+  style: ShadingStyleSchema.default("hatch"),
+  visible: z.boolean().default(true),
+};
+
+const Point3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+
+/**
+ * A plane cut of a solid (`of` is the id of a solid or a solid of
+ * revolution): the plane is given by an `equation` linear in x, y and z
+ * (`x + y + z = 3`, `z = 2`) or by three `points` on it. The section, where
+ * the plane goes through the solid, is shaded; the solid stays whole.
+ */
+export const CutSectionSchema = z
+  .object({
+    ...sectionFields,
+    shape: z.literal("cut"),
+    of: z.string(),
+    equation: z.string().optional(),
+    points: z.array(Point3Schema).length(3).optional(),
+  })
+  .strict()
+  .superRefine((s, ctx) => {
+    if ((s.equation === undefined) === (s.points === undefined)) ctx.addIssue({ code: "custom", message: "Give the plane either as an equation or as three points.", path: ["equation"] });
+  });
+
+/**
+ * Slices of a surface (`of` is the id of a surface z = f(x, y)) by planes
+ * x = c or y = c (traces, curves on the surface) or z = c (contour lines).
+ * `at` holds the values of c, separated by commas (`-2, 0, 2`); each may be
+ * an expression. `plane` shows the cutting planes.
+ */
+export const SliceSectionSchema = z
+  .object({
+    ...sectionFields,
+    shape: z.literal("slice"),
+    of: z.string(),
+    axis: z.enum(["x", "y", "z"]).default("z"),
+    at: z.string().default("0"),
+    plane: z.boolean().default(true),
+  })
+  .strict();
+
+/**
+ * A double cone cut by a plane: the conic sections. The apex is at
+ * (x, y, z) and the axis is upright; each half of the cone is `height` tall
+ * and `radius` wide at its end. The plane is tilted by `tilt` degrees from
+ * the horizontal (turning around a line parallel to the y-axis) and lies
+ * `distance` from the apex. Tilt 0 gives a circle, less than 90° minus the
+ * cone's half-angle an ellipse, exactly that a parabola, more a hyperbola.
+ * `inset` shows the curve in the plane beside the picture.
+ */
+export const ConicSectionSchema = z
+  .object({
+    ...sectionFields,
+    shape: z.literal("conic"),
+    x: z.number().finite().default(0),
+    y: z.number().finite().default(0),
+    z: z.number().finite().default(0),
+    height: z.number().finite().positive().default(CONIC_DEFAULTS.height),
+    radius: z.number().finite().positive().default(CONIC_DEFAULTS.radius),
+    tilt: z.number().min(0).max(90).default(CONIC_DEFAULTS.tilt),
+    distance: z.number().finite().default(CONIC_DEFAULTS.distance),
+    plane: z.boolean().default(true),
+    inset: z.boolean().default(true),
+  })
+  .strict();
+
+/** A section in a 3D scene. */
+export const SectionItemSchema = z.discriminatedUnion("shape", [CutSectionSchema, SliceSectionSchema, ConicSectionSchema]);
+
 export const ItemSchema = z.discriminatedUnion("kind", [
   FunctionItemSchema,
   RegionItemSchema,
@@ -348,10 +429,11 @@ export const ItemSchema = z.discriminatedUnion("kind", [
   SurfaceItemSchema,
   SolidItemSchema,
   RevolutionItemSchema,
+  SectionItemSchema,
 ]);
 
 /** Item kinds of 3D scenes; parameters belong to both. */
-const ITEM_KINDS_3D: ReadonlySet<string> = new Set(["surface", "solid", "revolution"]);
+const ITEM_KINDS_3D: ReadonlySet<string> = new Set(["surface", "solid", "revolution", "section"]);
 
 /** Whether an item of this kind may be in a scene of `dimension`. */
 export function kindFitsDimension(kind: Item["kind"], dimension: Dimension): boolean {
@@ -370,7 +452,7 @@ export function dimensionProblem(kind: Item["kind"], dimension: Dimension): stri
   const noun = itemNoun(kind);
   return dimension === "2d"
     ? `A ${noun} belongs to a 3D graph; switch the graph to 3D first (dimension "3d").`
-    : `A ${noun} belongs to a 2D graph; a 3D graph has surfaces (z = f(x, y)), solids, solids of revolution and parameters.`;
+    : `A ${noun} belongs to a 2D graph; a 3D graph has surfaces (z = f(x, y)), solids, solids of revolution, sections and parameters.`;
 }
 
 export const SceneSchema = z
@@ -417,6 +499,13 @@ export type SolidItem = z.infer<typeof SolidItemSchema>;
 export type SolidShape = z.infer<typeof SolidShapeSchema>;
 export type RevolutionItem = z.infer<typeof RevolutionItemSchema>;
 export type RevolutionAxis = RevolutionItem["axis"];
+export type CutSection = z.infer<typeof CutSectionSchema>;
+export type SliceSection = z.infer<typeof SliceSectionSchema>;
+export type ConicSection = z.infer<typeof ConicSectionSchema>;
+export type SectionItem = z.infer<typeof SectionItemSchema>;
+export type SectionShape = SectionItem["shape"];
+export type SliceAxis = SliceSection["axis"];
+export type Point3 = z.infer<typeof Point3Schema>;
 export type Paper = z.infer<typeof PaperSchema>;
 export type Domain = z.infer<typeof DomainSchema>;
 export type FunctionItem = z.infer<typeof FunctionItemSchema>;

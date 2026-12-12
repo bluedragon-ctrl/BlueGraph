@@ -34,7 +34,7 @@ export function sizeProblem(key: SizeKey, value: number): string | null {
   return value > 0 ? null : `The ${SIZE_LABELS[key]} must be greater than 0.`;
 }
 
-function numberInput(doc: Document, label: string, onValue: (value: number) => string | null): HTMLInputElement {
+export function numberInput(doc: Document, label: string, onValue: (value: number) => string | null): HTMLInputElement {
   const input = el(doc, "input", "range-input an-coord");
   input.type = "text";
   input.inputMode = "decimal";
@@ -50,7 +50,7 @@ function numberInput(doc: Document, label: string, onValue: (value: number) => s
   return input;
 }
 
-function field(doc: Document, name: string, input: HTMLInputElement): HTMLElement {
+export function field(doc: Document, name: string, input: HTMLInputElement): HTMLElement {
   const box = el(doc, "label", "so-field");
   const text = el(doc, "span", "range-dash");
   text.textContent = name;
@@ -108,7 +108,7 @@ function solidBody(doc: Document, edit: (patch: ItemPatch) => void) {
   return { main, focus: shape, shape, sizes, place, labels };
 }
 
-function show(input: HTMLInputElement, value: number, span: number): void {
+export function show(input: HTMLInputElement, value: number, span: number): void {
   if (input.ownerDocument.activeElement === input || input.getAttribute("aria-invalid") === "true") return;
   input.value = formatRangeValue(value, span);
 }

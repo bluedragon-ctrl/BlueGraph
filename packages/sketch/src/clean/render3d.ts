@@ -34,7 +34,8 @@ import type { VectorContext2DLike } from "@bluegraph/pencil";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
 import type { CleanRenderResult, CleanTheme, ItemError } from "./render.js";
-import { bodyErrors, dashPolyline, frontDepth, splitByDepth, viewSolids, type SolidView } from "./solids3d.js";
+import { bodyErrors, dashPolyline, frontDepth, splitByDepth, viewSolids, type Body, type SolidView } from "./solids3d.js";
+import { sectionErrors, viewSections, type Inset, type SectionView } from "./sections3d.js";
 
 /** Height of tick numbers and axis names in CSS pixels. */
 const FONT = 10;
@@ -163,11 +164,17 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
     const rgb = parseColor(item.color);
     for (const corners of geometry.patches) patches.push(shadePatch(p, light, corners, rgb));
   }
-  errors.push(...bodyErrors(scene));
+  errors.push(...bodyErrors(scene), ...sectionErrors(scene));
   const solids = viewSolids(scene, p, light, box.labels);
-  drawBackToFront(ctx, patches, solids);
+  const sections = viewSections(scene, box, solids, { width, height });
+  // What hides the curves of slices: the surfaces and the fronts of the solids.
+  const scenery: Body = { faces: [...patches.map((patch) => patch.points), ...solids.flatMap((solid) => solid.body.faces)], cell: 2 };
+  for (const section of sections) for (const plane of section.planes) patches.push(...planePatches(plane, parseColor(section.item.color)));
+  drawBackToFront(ctx, patches, solids, sections);
+  for (const section of sections) if (!section.host) drawSectionLines(ctx, section, scenery);
   // Letters are placed clear of each other and, where they can be, of other solids; a corner hidden behind another solid has none. So they go on top.
   for (const solid of solids) drawCornerLabels(ctx, solid, theme);
+  for (const section of sections) if (section.inset) drawInset(ctx, section.inset, section.item.color, theme);
 
   // Edges in front of the surfaces stay light, so the surface shows through.
   strokeLines(ctx, box.front, theme.axis, 0.7, 0.35);
@@ -279,6 +286,8 @@ interface Patch {
   mesh: string;
   /** For a piece of a split patch: which sides (from point k to k + 1) are part of the patch's own outline; the others are hidden. */
   sides?: boolean[];
+  /** A piece of a translucent cutting plane: filled with this opacity, no mesh lines. */
+  alpha?: number;
 }
 
 /** Light from the upper left, a little in front; patches facing it are brightest. */
@@ -324,7 +333,7 @@ export function newellNormal(points: Vec3[]): Vec3 {
  * lines (which also hide the seams between patches), each solid with its
  * faces and edges.
  */
-function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: SolidView[]): void {
+function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: SolidView[], sections: SectionView[]): void {
   const layers: ({ depth: number; patch: Patch } | { depth: number; solid: SolidView })[] = [
     ...placeAgainstSolids(patches, solids).map(({ patch, key }) => ({ depth: key, patch })),
     ...solids.map((solid) => ({ depth: solid.depth, solid })),
@@ -344,6 +353,8 @@ function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: Sol
     for (const patch of solidPatches(layer.solid)) fillPatch(ctx, patch);
     ctx.lineJoin = "round";
     drawSolidLines(ctx, layer.solid);
+    // Its sections, as if the solid were glass: the section shows through its front.
+    for (const section of sections) if (section.host === layer.solid) drawHostedSection(ctx, section, layer.solid.body);
     patchStyle();
   }
   ctx.lineJoin = "round";
@@ -354,6 +365,12 @@ function fillPatch(ctx: VectorContext2DLike, patch: Patch): void {
   patch.points.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
   ctx.closePath();
   ctx.fillStyle = patch.fill;
+  if (patch.alpha !== undefined) {
+    ctx.globalAlpha = patch.alpha;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    return;
+  }
   ctx.fill();
   const { sides } = patch;
   if (!sides) {
@@ -453,13 +470,14 @@ function splitPatch(patch: Patch): Patch[] {
       fill: patch.fill,
       mesh: patch.mesh,
       sides: [own[k]!, false, false, own[(k + n - 1) % n]!],
+      ...(patch.alpha !== undefined ? { alpha: patch.alpha } : {}),
     };
   });
 }
 
 /** The faces of a solid that turn towards the viewer, lit like surfaces; back to front where the solid is not convex (a convex solid's front faces do not cover each other). */
 function solidPatches(view: SolidView): Patch[] {
-  const rgb = parseColor(view.item.color);
+  const rgb = parseColor(view.color);
   const patches = view.faces
     .filter((face) => face.facing > 0)
     .map((face) => {
@@ -475,7 +493,7 @@ function solidPatches(view: SolidView): Patch[] {
 
 /** Edges and rims of a solid (hidden ones dashed) and the outlines of round ones, in a darker shade of its colour. */
 function drawSolidLines(ctx: VectorContext2DLike, view: SolidView): void {
-  const rgb = parseColor(view.item.color).map((v) => v * 0.55) as [number, number, number];
+  const rgb = parseColor(view.color).map((v) => v * 0.55) as [number, number, number];
   ctx.strokeStyle = css(rgb);
   ctx.lineWidth = 1.3;
   ctx.beginPath();
@@ -492,6 +510,126 @@ function drawSolidLines(ctx: VectorContext2DLike, view: SolidView): void {
   ctx.stroke();
   ctx.globalAlpha = 1;
   drawMarks(ctx, view);
+}
+
+/** Opacity of a cutting plane, and of the shaded section. */
+const PLANE_ALPHA = 0.13;
+const SECTION_ALPHA = 0.33;
+/** Halvings of each triangle of a plane, so its pieces are about as small as a surface's patches and sort among them. */
+const PLANE_SPLITS = 3;
+
+/** A cutting plane as small translucent patches (a fan of triangles, each cut in four a few times; the projection is parallel, so depths interpolate linearly). */
+function planePatches(polygon: readonly Projected[], rgb: [number, number, number]): Patch[] {
+  const out: Patch[] = [];
+  const fill = css(rgb);
+  const mid = (a: Projected, b: Projected): Projected => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+  const split = (a: Projected, b: Projected, c: Projected, level: number): void => {
+    if (level === 0) {
+      out.push({ points: [a, b, c], depth: (a[2] + b[2] + c[2]) / 3, fill, mesh: fill, alpha: PLANE_ALPHA });
+      return;
+    }
+    const [ab, bc, ca] = [mid(a, b), mid(b, c), mid(c, a)];
+    split(a, ab, ca, level - 1);
+    split(ab, b, bc, level - 1);
+    split(ca, bc, c, level - 1);
+    split(ab, bc, ca, level - 1);
+  };
+  for (let k = 1; k + 1 < polygon.length; k++) split(polygon[0]!, polygon[k]!, polygon[k + 1]!, PLANE_SPLITS);
+  return out;
+}
+
+/** A plane cut or conic drawn with its solid: the section shaded, its outline firm where the solid's front is and dashed behind, and the points the plane was given by. */
+function drawHostedSection(ctx: VectorContext2DLike, section: SectionView, body: Body): void {
+  const rgb = parseColor(section.item.color);
+  if (section.regions.length > 0) {
+    ctx.beginPath();
+    for (const region of section.regions) {
+      polyline(ctx, region);
+      ctx.closePath();
+    }
+    ctx.globalAlpha = SECTION_ALPHA;
+    ctx.fillStyle = css(rgb);
+    ctx.fill("evenodd");
+    ctx.globalAlpha = 1;
+  }
+  drawSectionLines(ctx, section, body);
+  if (section.points.length > 0) {
+    ctx.beginPath();
+    for (const [x, y] of section.points) {
+      ctx.moveTo(x + 2.6, y);
+      ctx.arc(x, y, 2.6, 0, 2 * Math.PI);
+    }
+    ctx.fillStyle = css(rgb.map((v) => v * 0.6) as [number, number, number]);
+    ctx.fill();
+  }
+}
+
+/** The lines of a section in a darker shade of its colour: firm where seen, dashed where `body` hides them. */
+function drawSectionLines(ctx: VectorContext2DLike, section: SectionView, body: Body): void {
+  const ink = css(parseColor(section.item.color).map((v) => v * 0.75) as [number, number, number]);
+  const runs = section.lines.flatMap((line) => splitByDepth(body, line));
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  for (const run of runs) if (run.visible) polyline(ctx, run.points);
+  ctx.stroke();
+  ctx.globalAlpha = 0.7;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  for (const run of runs) {
+    if (run.visible) continue;
+    for (const dash of dashPolyline(run.points)) polyline(ctx, dash);
+  }
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+}
+
+/** The 2D figure of a conic beside the picture: a light frame, the axes in graphite, the curve and its inside in the section's colour, and its name. */
+function drawInset(ctx: VectorContext2DLike, inset: Inset, color: string, theme: CleanTheme): void {
+  const { x, y, size } = inset;
+  const rgb = parseColor(color);
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + size, y);
+  ctx.lineTo(x + size, y + size);
+  ctx.lineTo(x, y + size);
+  ctx.closePath();
+  ctx.globalAlpha = 0.92;
+  ctx.fillStyle = theme.background;
+  ctx.fill();
+  ctx.globalAlpha = 1;
+  ctx.strokeStyle = theme.axis;
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+  ctx.beginPath();
+  for (const [a, b] of inset.axes) {
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+  }
+  ctx.strokeStyle = theme.axis;
+  ctx.lineWidth = 0.9;
+  ctx.stroke();
+  if (inset.regions.length > 0) {
+    ctx.beginPath();
+    for (const region of inset.regions) {
+      polyline(ctx, region);
+      ctx.closePath();
+    }
+    ctx.globalAlpha = SECTION_ALPHA;
+    ctx.fillStyle = css(rgb);
+    ctx.fill("evenodd");
+    ctx.globalAlpha = 1;
+  }
+  ctx.beginPath();
+  for (const curve of inset.curves) polyline(ctx, curve);
+  ctx.strokeStyle = css(rgb.map((v) => v * 0.75) as [number, number, number]);
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+  ctx.beginPath();
+  for (const stroke of textStrokes(inset.label.text, inset.label.x, inset.label.y, inset.label.size)) polyline(ctx, stroke);
+  ctx.strokeStyle = theme.text;
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
 }
 
 /** Length of the long dash, the gaps and the dot of the axis line (dash-dot, as in technical drawing). */

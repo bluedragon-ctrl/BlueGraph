@@ -756,3 +756,32 @@ select {
 .so-field[hidden] {
   display: none;
 }
+
+/* --- sections --- */
+
+/* Narrower numbers, so a point's x, y and z (or a conic's numbers) share a line. */
+.sc-points .an-coord {
+  width: 40px;
+}
+
+.sc-points .so-place {
+  flex-wrap: nowrap;
+}
+
+.cs .an-coord {
+  width: 46px;
+}
+
+.sc .fn-field[hidden] {
+  display: none;
+}
+
+.sc-points {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sc-points[hidden] {
+  display: none;
+}

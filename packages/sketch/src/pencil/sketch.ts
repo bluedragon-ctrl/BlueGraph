@@ -307,7 +307,7 @@ export function handwrite(
 }
 
 /** A filled dot as a pencil would make it: a small spiral from the edge to the middle. */
-function scribbledDot(at: Vec2, radius: number, looseness: number, rng: Rng): Vec2[] {
+export function scribbledDot(at: Vec2, radius: number, looseness: number, rng: Rng): Vec2[] {
   const turns = 2.25;
   const steps = 18;
   const start = rng.range(0, Math.PI * 2);

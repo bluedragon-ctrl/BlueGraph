@@ -61,5 +61,5 @@ export interface VectorContext2DLike extends Context2DLike {
   lineTo(x: number, y: number): void;
   arc(x: number, y: number, radius: number, startAngle: number, endAngle: number): void;
   stroke(): void;
-  fill(): void;
+  fill(fillRule?: "nonzero" | "evenodd"): void;
 }

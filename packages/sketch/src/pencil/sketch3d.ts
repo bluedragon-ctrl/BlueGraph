@@ -19,10 +19,11 @@ import type { SanitizedStroke } from "@bluegraph/pencil";
 import { boxLayout, cachedSurface, dashDotPolyline, lightDirection, newellNormal, type ScreenLine } from "../clean/render3d.js";
 import type { ItemError } from "../clean/render.js";
 import { bodyErrors, darkness as toneOf1, dashPolyline, viewSolids, type SolidView } from "../clean/solids3d.js";
-import { pageDirection } from "../shading.js";
+import { planeDepth, sectionErrors, viewSections, type Inset, type SectionView } from "../clean/sections3d.js";
+import { hatchLayers, hatchSegments, pageDirection } from "../shading.js";
 import { handCurve, handLine, rulerLine } from "./hand.js";
 import { createRng, hashString, mixSeed, type Rng } from "./random.js";
-import { handwrite, toStroke, type PaperSquares, type Pen, type PencilDrawing, type PencilOptions, type PencilTheme } from "./sketch.js";
+import { handwrite, scribbledDot, toStroke, type PaperSquares, type Pen, type PencilDrawing, type PencilOptions, type PencilTheme } from "./sketch.js";
 
 /** How much nearer (in box half-sides) something must be in the buffer to hide a line. */
 const HIDE_BIAS = 0.035;
@@ -91,13 +92,14 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
   const surfaces: Surface[] = [];
   const wires: { surface: Surface; lines: Vec3[][] }[] = [];
   const bodies: { surface: Surface; index: number; view: SolidView }[] = [];
-  errors.push(...bodyErrors(scene));
+  errors.push(...bodyErrors(scene), ...sectionErrors(scene));
   const views = new Map(viewSolids(scene, p, light, box.labels).map((view) => [view.item.id, view]));
+  const sections = viewSections(scene, box, [...views.values()], { width, height });
   for (const item of scene.items) {
     const view = views.get(item.id);
     if (view) {
       const index = surfaces.length;
-      const surface: Surface = { item: view.item, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
+      const surface: Surface = { item: { id: view.item.id, color: view.color, style: view.item.style }, minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity };
       surfaces.push(surface);
       fillSolid(raster, index, surface, view);
       bodies.push({ surface, index, view });
@@ -155,6 +157,13 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
     drawMarks(raster, view, theme, looseness, rng, (pts, pen) => add(pts, pen, rng));
     const pen = { color: theme.graphite, width: theme.labelWidth, opacity: 0.9 };
     for (const label of view.labels) handwrite(label, pen, looseness, rng, (pts) => add(pts, pen, rng));
+  }
+
+  // Sections: cutting planes, the shaded sections, their lines and the figures beside the picture.
+  for (const section of sections) {
+    const rng = rngFor(`section:${section.item.id}`);
+    const host = bodies.find((b) => b.view === section.host)?.index ?? NO_ITEM;
+    drawSection(raster, section, host, theme, looseness, rng, (pts, pen) => add(pts, pen, rng));
   }
 
   // Ticks, numbers and axis names.
@@ -261,6 +270,8 @@ function seen(r: Raster, x: number, y: number, depth: number, ignore = NO_ITEM):
       if (d < blocker) blocker = d;
     }
   }
+  // Only the ignored item around: nothing hides the point.
+  if (blocker === Infinity) return ignore !== NO_ITEM;
   return depth >= blocker - HIDE_BIAS;
 }
 
@@ -587,4 +598,99 @@ function drawMarks(r: Raster, view: SolidView, theme: PencilTheme, looseness: nu
     }
     for (const points of hidden) for (const dash of dashPolyline(points)) piece(dash, hiddenPen);
   }
+}
+
+// --- sections ---------------------------------------------------------------------
+
+/** Tone and direction of the hatching of a section (across that of the solids, at 50°). */
+const SECTION_TONE = 0.55;
+const SECTION_ANGLE = 125;
+
+/**
+ * A section in pencil: the cutting planes as outlines along a ruler (where
+ * seen), the section hatched where nothing but its own solid (`host`) is in
+ * front, so the solid looks like glass, its lines free-hand (dashed where
+ * hidden), the given points as dots, and a conic's 2D figure.
+ */
+function drawSection(r: Raster, section: SectionView, host: number, theme: PencilTheme, looseness: number, rng: Rng, add: (points: Vec2[], pen: Pen) => void): void {
+  const { color, style } = section.item;
+  const planePen: Pen = { color, width: theme.axisWidth * 0.8, opacity: 0.75 };
+  for (const plane of section.planes) {
+    for (let k = 0; k < plane.length; k++) {
+      ruled([plane[k]!, plane[(k + 1) % plane.length]!], (a, b) => visibleParts(r, a, b), looseness, rng, (pts) => add(pts, planePen));
+    }
+  }
+  for (const region of section.regions) hatchRegion(r, [region], host, style, color, theme, looseness, rng, add);
+  const seenPen: Pen = { color, width: theme.curveWidth * 1.1, opacity: 0.95 };
+  const hiddenPen: Pen = { color, width: theme.curveWidth * 0.8, opacity: 0.6 };
+  for (const line of section.lines) {
+    const { seen: shown, hidden } = splitVisibility(r, line, NO_ITEM);
+    for (const points of shown) {
+      if (points.length === 2) for (const piece of rulerLine(points[0]!, points[1]!, { looseness, rng })) add(piece, seenPen);
+      else for (const piece of handCurve(points, { looseness, rng })) add(piece, seenPen);
+    }
+    for (const points of hidden) {
+      for (const dash of dashPolyline(points)) {
+        if (dash.length === 2) add(handLine(dash[0]!, dash[1]!, { looseness, rng }), hiddenPen);
+        else for (const piece of handCurve(dash, { looseness, rng })) add(piece, hiddenPen);
+      }
+    }
+  }
+  for (const [x, y] of section.points) add(scribbledDot([x, y], 2.6, looseness, rng), { color, width: theme.curveWidth * 0.9, opacity: 1 });
+  if (section.inset) drawInset(section.inset, section.item.color, style, theme, looseness, rng, add);
+}
+
+/** Hatching of a flat region on the screen (even–odd), shown where nothing but `host` is in front of it. */
+function hatchRegion(r: Raster, polygons: Projected[][], host: number, style: ShadingStyle, color: string, theme: PencilTheme, looseness: number, rng: Rng, add: (points: Vec2[], pen: Pen) => void): void {
+  const depthAt = planeDepth(polygons.flat());
+  if (!depthAt) return;
+  const flat = polygons.map((polygon) => polygon.map(([x, y]): Vec2 => [x, y]));
+  const smudge = style === "smudge";
+  const layers = smudge ? [{ angle: SECTION_ANGLE, spacing: theme.smudgeWidth * 0.3 }] : hatchLayers(style, SECTION_TONE, SECTION_ANGLE);
+  const [o0, o1] = smudge ? theme.smudgeOpacity : theme.hatchOpacity;
+  const pen: Pen = smudge
+    ? { color, width: theme.smudgeWidth, opacity: o1, hardness: 0.05, texture: 0.15 }
+    : { color, width: theme.hatchWidth, opacity: o0 + (o1 - o0) * SECTION_TONE };
+  const jitter = () => ({ offset: rng.signed() * (0.3 + 1.2 * looseness), angle: rng.signed() * (0.4 + 2 * looseness) });
+  for (const layer of layers) {
+    for (const [a, b] of hatchSegments(flat, layer, { jitter })) {
+      const from: Projected = [a[0], a[1], depthAt(a[0], a[1])];
+      const to: Projected = [b[0], b[1], depthAt(b[0], b[1])];
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      for (const [t0, t1] of visibleParts(r, from, to, host)) {
+        // Small insets at both ends, as a hand stops short of the outline.
+        const s0 = t0 + Math.min(0.2, rng.range(0.3, 1 + 2 * looseness) / Math.max(length, 1));
+        const s1 = t1 - Math.min(0.2, rng.range(0.3, 1 + 2 * looseness) / Math.max(length, 1));
+        if ((s1 - s0) * length < 3) continue;
+        add(
+          [
+            [a[0] + (b[0] - a[0]) * s0, a[1] + (b[1] - a[1]) * s0],
+            [a[0] + (b[0] - a[0]) * s1, a[1] + (b[1] - a[1]) * s1],
+          ],
+          { ...pen, opacity: pen.opacity * rng.range(0.85, 1.1) },
+        );
+      }
+    }
+  }
+}
+
+/** The 2D figure of a conic: a light frame and the axes along a ruler, the curve free-hand, its inside hatched, and its name. */
+function drawInset(inset: Inset, color: string, style: ShadingStyle, theme: PencilTheme, looseness: number, rng: Rng, add: (points: Vec2[], pen: Pen) => void): void {
+  const framePen: Pen = { color: theme.graphite, width: theme.gridWidth * 1.4, opacity: 0.6 };
+  const { x, y, size } = inset;
+  const corners: Vec2[] = [[x, y], [x + size, y], [x + size, y + size], [x, y + size]];
+  for (let k = 0; k < 4; k++) for (const piece of rulerLine(corners[k]!, corners[(k + 1) % 4]!, { looseness, rng })) add(piece, framePen);
+  const axisPen: Pen = { color: theme.graphite, width: theme.axisWidth * 0.7, opacity: 0.85 };
+  for (const [a, b] of inset.axes) for (const piece of rulerLine(a, b, { looseness, rng })) add(piece, axisPen);
+  const flat = inset.regions.filter((region) => region.length >= 3);
+  if (flat.length > 0) {
+    const layers = style === "smudge" ? hatchLayers("hatch", SECTION_TONE, SECTION_ANGLE) : hatchLayers(style, SECTION_TONE, SECTION_ANGLE);
+    const pen: Pen = { color, width: theme.hatchWidth, opacity: theme.hatchOpacity[0] + (theme.hatchOpacity[1] - theme.hatchOpacity[0]) * SECTION_TONE };
+    const jitter = () => ({ offset: rng.signed() * (0.3 + 1.2 * looseness), angle: rng.signed() * (0.4 + 2 * looseness) });
+    for (const layer of layers) for (const [a, b] of hatchSegments(flat, layer, { jitter })) add(handLine(a, b, { looseness: looseness * 0.5, rng }), pen);
+  }
+  const curvePen: Pen = { color, width: theme.curveWidth * 1.1, opacity: 0.95 };
+  for (const curve of inset.curves) for (const piece of handCurve(curve, { looseness, rng })) add(piece, curvePen);
+  const labelPen: Pen = { color: theme.graphite, width: theme.labelWidth, opacity: 0.9 };
+  handwrite(inset.label, labelPen, looseness, rng, (pts) => add(pts, labelPen));
 }
