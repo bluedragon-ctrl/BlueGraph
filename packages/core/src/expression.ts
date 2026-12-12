@@ -128,7 +128,7 @@ class CheckError extends Error {
  * Turns typographic characters into ASCII and remembers, for every character of
  * the result, where it came from in the original text.
  */
-function normalize(source: string): { text: string; origin: number[] } {
+function normalize(source: string): { text: string; origin: number[]; bar?: ExpressionError } {
   const REPLACE: Record<string, string> = {
     "×": "*",
     "·": "*",
@@ -136,7 +136,7 @@ function normalize(source: string): { text: string; origin: number[] } {
     "÷": "/",
     "−": "-",
     "–": "-",
-    "π": "pi",
+    "π": " pi ", // spaced, so 2πx reads as 2 pi x
     "²": "^2",
     "³": "^3",
   };
@@ -148,6 +148,55 @@ function normalize(source: string): { text: string; origin: number[] } {
     for (let k = 0; k < out.length; k++) origin.push(i);
   }
   origin.push(source.length);
+  return absoluteBars(text, origin);
+}
+
+/**
+ * Rewrites absolute value bars, `|x - 1|`, as `abs(x - 1)` (mathjs reads `|`
+ * as a bitwise or). A bar closes the innermost open bar when it follows
+ * something that ends a value (a name, a number, `)` or a closing bar);
+ * otherwise it opens one, so `||x| - 1|` and `2|x|` work. `origin` is mapped
+ * along. An unmatched bar is reported as an error at that bar.
+ */
+function absoluteBars(input: string, inputOrigin: number[]): { text: string; origin: number[]; bar?: ExpressionError } {
+  if (!input.includes("|")) return { text: input, origin: inputOrigin };
+  let text = "";
+  const origin: number[] = [];
+  // Open "(" and "|", with the index of the source character.
+  const stack: { kind: "(" | "|"; at: number }[] = [];
+  let endsValue = false;
+  const emit = (out: string, from: number) => {
+    text += out;
+    for (let k = 0; k < out.length; k++) origin.push(from);
+  };
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i];
+    const at = inputOrigin[i];
+    if (c === "|") {
+      const top = stack[stack.length - 1];
+      if (endsValue && top?.kind === "|") {
+        stack.pop();
+        emit(")", at);
+        endsValue = true;
+      } else {
+        stack.push({ kind: "|", at });
+        emit("abs(", at);
+        endsValue = false;
+      }
+      continue;
+    }
+    if (c === "(") stack.push({ kind: "(", at });
+    else if (c === ")") {
+      const top = stack[stack.length - 1];
+      if (top?.kind === "|") return { text, origin, bar: { message: "This | has no closing |.", start: top.at, end: top.at + 1 } };
+      stack.pop();
+    }
+    emit(c, at);
+    if (!/\s/.test(c)) endsValue = /[A-Za-z0-9_.)]/.test(c);
+  }
+  origin.push(inputOrigin[input.length]);
+  const open = [...stack].reverse().find((s) => s.kind === "|");
+  if (open) return { text, origin, bar: { message: "This | has no closing |.", start: open.at, end: open.at + 1 } };
   return { text, origin };
 }
 
@@ -321,7 +370,8 @@ function locate(text: string, from: number, token: string | undefined): { at: nu
 /** Parses, checks and compiles an expression. Never throws. */
 export function compileExpression(source: string, options: CompileOptions = {}): CompileResult {
   const variables = options.variables ?? ["x"];
-  const { text, origin } = normalize(source);
+  const { text, origin, bar } = normalize(source);
+  if (bar) return { ok: false, error: bar };
   const fail = (message: string, at: number, length: number): CompileResult => ({
     ok: false,
     error: { message, start: origin[at], end: length > 0 ? origin[at + length - 1] + 1 : origin[at] },

@@ -28,6 +28,8 @@ describe("parseInequality", () => {
     expect(at("y ≤ x", 2)).toEqual([null, null, 2, false]);
     expect(at("y ≥ x", 2)).toEqual([2, false, null, null]);
     expect(at("y => x", 2)).toEqual([2, false, null, null]);
+    expect(at("y > |x - 1|", -2)).toEqual([3, true, null, null]);
+    expect(at("|x| <= y", -2)).toEqual([2, false, null, null]);
   });
 
   it("reads y on the right-hand side", () => {
