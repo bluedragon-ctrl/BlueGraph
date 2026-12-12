@@ -5,7 +5,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
-import { EXPRESSION_FUNCTIONS, SOLID_SHAPES } from "@bluegraph/core";
+import { EXPRESSION_FUNCTIONS, SOLID_SHAPES, sceneParams } from "@bluegraph/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -44,7 +44,11 @@ such as "x^2 - y^2" or "sin(x)*cos(y)"; it is cut off at the top and bottom of t
 add_solid draws a cube, cuboid, prism, pyramid, cylinder, cone or sphere standing at (x, y, z); corners get letters A, B, C, ...
 (S for an apex; later solids A', B', ...), hidden edges are dashed, round solids get an outline; like surfaces, they are cut off at the walls of the box. Because the box is drawn as a cube, give the three axes
 equal ranges (for example -4 to 4 and z from 0 to 8) or the solids look stretched.
-A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces and solids to 3D ones.
+add_revolution turns the region between y = f(x) and the x-axis, for x from "from" to "to", once around the x-axis or the y-axis
+(the axes of the box: the solid lies along that axis), and shows the generating curve y = f(x) in the xy-plane and the axis;
+the result tells the volume. To see a solid around the x-axis from the side with x to the right, use a camera azimuth of about -60
+(the generating curve, at positive y, is then behind the solid and dashed); azimuth 60 shows it in front, with x running to the left.
+A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces, solids and solids of revolution to 3D ones.
 
 Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
 
@@ -270,6 +274,30 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
   );
 
   server.registerTool(
+    "add_revolution",
+    {
+      title: "Add solid of revolution",
+      description:
+        'Draws a solid of revolution in a 3D graph (start one with new_graph and dimension "3d"): the region between the graph of y = f(x) and the x-axis, for x from "from" to "to", ' +
+        "turned once around the x-axis (discs: volume = pi * integral of f(x)^2) or the y-axis (shells: volume = 2 pi * integral of |x| f(x); then from and to must lie on one side of x = 0). " +
+        'Examples: "sqrt(x)" from 0 to 4 around x (a paraboloid), "x" from 0 to 3 (a cone), "sqrt(9 - x^2)" from -3 to 3 (a sphere), "x^2" from 0 to 2 around y (a bowl). ' +
+        "The generating curve y = f(x) is drawn in the xy-plane with the axis (dash-dot) unless curve is false; hidden lines are dashed. Like other solids it is cut off at the walls of the box. " +
+        "The result tells the volume. Parameters may be used in f, from and to.",
+      inputSchema: {
+        expr: z.string().describe('f(x), an expression in x; a leading "y =" is accepted.'),
+        from: z.union([z.number(), z.string()]).optional().describe('Start of the x-range, a number or an expression such as "pi" (default 0).'),
+        to: z.union([z.number(), z.string()]).optional().describe("End of the x-range (default 2)."),
+        axis: z.enum(["x", "y"]).optional().describe("The axis to turn around (default x)."),
+        curve: z.boolean().optional().describe("Show the generating curve and the axis (default true)."),
+        id: z.string().min(1).optional().describe("A name for the item (default v1, v2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
+        style: ShadingFields.style.describe("How the pencil look shades it: one layer of lines, crossing layers where it is darker, or a soft smudged tone (default crosshatch)."),
+      },
+    },
+    async (args) => edited(session, session.addRevolution(args)),
+  );
+
+  server.registerTool(
     "add_parameter",
     {
       title: "Add parameter",
@@ -365,7 +393,8 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         "Giving a between-region an inequality (or an inequality region f) changes its kind. " +
         "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
         "labels x, y, text, color, visible; tangents f, at, color, visible; implicit curves equation, color, visible; " +
-        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, visible; solids shape, x, y, z, side, width, depth, height, radius, sides, labels, color, style, visible.",
+        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, visible; solids shape, x, y, z, side, width, depth, height, radius, sides, labels, color, style, visible; " +
+        "solids of revolution expr, from, to, axis, curve, color, style, visible.",
       inputSchema: {
         id: z.string().describe("The item to change."),
         expr: z.string().optional(),
@@ -395,6 +424,10 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         radius: z.number().positive().optional().describe("Solid: radius of a cylinder, cone or sphere."),
         sides: z.number().int().min(3).max(12).optional().describe("Solid: corners of the base of a prism or pyramid."),
         labels: z.boolean().optional().describe("Solid: letters at the corners."),
+        from: z.union([z.number(), z.string()]).optional().describe("Solid of revolution: start of the x-range."),
+        to: z.union([z.number(), z.string()]).optional().describe("Solid of revolution: end of the x-range."),
+        axis: z.enum(["x", "y"]).optional().describe("Solid of revolution: the axis it turns around."),
+        curve: z.boolean().optional().describe("Solid of revolution: show the generating curve and the axis."),
         color: z.string().optional().describe("Pencil colour as #rrggbb."),
         visible: z.boolean().optional().describe("Show or hide the item."),
         style: ShadingFields.style,
@@ -410,7 +443,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     "remove_item",
     {
       title: "Remove item",
-      description: "Removes an item (function, region, curve, parameter, point, label, tangent, surface or solid) by id. A parameter that expressions still use cannot be removed.",
+      description: "Removes an item (function, region, curve, parameter, point, label, tangent, surface, solid or solid of revolution) by id. A parameter that expressions still use cannot be removed.",
       inputSchema: { id: z.string() },
       annotations: { destructiveHint: true },
     },
@@ -449,7 +482,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
       const problems = sceneProblems(scene);
       const lines = [
         `Picture: ${image.width} × ${image.height} px, ${image.look} look.`,
-        scene.items.length > 0 ? `Items:\n${scene.items.map((i) => `- ${describeItem(i)}`).join("\n")}` : "The graph has no items yet.",
+        scene.items.length > 0 ? `Items:\n${scene.items.map((i) => `- ${describeItem(i, sceneParams(scene))}`).join("\n")}` : "The graph has no items yet.",
         ...(problems.length > 0 ? [`These items cannot be drawn:\n${problems.map((p) => `- ${p}`).join("\n")}`] : []),
         `Scene:\n${JSON.stringify(scene)}`,
       ];

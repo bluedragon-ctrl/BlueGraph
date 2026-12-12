@@ -310,6 +310,31 @@ export const SolidItemSchema = z
   })
   .strict();
 
+/** Defaults of a new solid of revolution (the range is text, so it may use `pi` or parameters). */
+export const REVOLUTION_DEFAULTS = { from: "0", to: "2", axis: "x" } as const;
+
+/**
+ * A solid of revolution in a 3D scene: the region between the graph of
+ * y = f(x) and the x-axis, for x from `from` to `to`, turned once around the
+ * x-axis or the y-axis (the axis passes through the origin). `curve` shows
+ * the generating curve y = f(x) in the xy-plane, and the axis.
+ */
+export const RevolutionItemSchema = z
+  .object({
+    id: z.string().min(1),
+    kind: z.literal("revolution"),
+    /** f(x), for example `sqrt(x)` (a leading `y =` is accepted too). */
+    expr: z.string(),
+    from: z.string().default(REVOLUTION_DEFAULTS.from),
+    to: z.string().default(REVOLUTION_DEFAULTS.to),
+    axis: z.enum(["x", "y"]).default(REVOLUTION_DEFAULTS.axis),
+    curve: z.boolean().default(true),
+    color: ColorSchema.default("#1f5fbf"),
+    style: ShadingStyleSchema.default("crosshatch"),
+    visible: z.boolean().default(true),
+  })
+  .strict();
+
 export const ItemSchema = z.discriminatedUnion("kind", [
   FunctionItemSchema,
   RegionItemSchema,
@@ -322,10 +347,11 @@ export const ItemSchema = z.discriminatedUnion("kind", [
   PolarItemSchema,
   SurfaceItemSchema,
   SolidItemSchema,
+  RevolutionItemSchema,
 ]);
 
 /** Item kinds of 3D scenes; parameters belong to both. */
-const ITEM_KINDS_3D: ReadonlySet<string> = new Set(["surface", "solid"]);
+const ITEM_KINDS_3D: ReadonlySet<string> = new Set(["surface", "solid", "revolution"]);
 
 /** Whether an item of this kind may be in a scene of `dimension`. */
 export function kindFitsDimension(kind: Item["kind"], dimension: Dimension): boolean {
@@ -333,12 +359,18 @@ export function kindFitsDimension(kind: Item["kind"], dimension: Dimension): boo
   return ITEM_KINDS_3D.has(kind) === (dimension === "3d");
 }
 
+/** What an item of this kind is called in messages. */
+export function itemNoun(kind: Item["kind"]): string {
+  return kind === "revolution" ? "solid of revolution" : kind;
+}
+
 /** Why an item of this kind cannot be in a scene of `dimension`, or null if it can. */
 export function dimensionProblem(kind: Item["kind"], dimension: Dimension): string | null {
   if (kindFitsDimension(kind, dimension)) return null;
+  const noun = itemNoun(kind);
   return dimension === "2d"
-    ? `A ${kind} belongs to a 3D graph; switch the graph to 3D first (dimension "3d").`
-    : `A ${kind} belongs to a 2D graph; a 3D graph has surfaces (z = f(x, y)), solids and parameters.`;
+    ? `A ${noun} belongs to a 3D graph; switch the graph to 3D first (dimension "3d").`
+    : `A ${noun} belongs to a 2D graph; a 3D graph has surfaces (z = f(x, y)), solids, solids of revolution and parameters.`;
 }
 
 export const SceneSchema = z
@@ -383,6 +415,8 @@ export type Camera = z.infer<typeof CameraSchema>;
 export type SurfaceItem = z.infer<typeof SurfaceItemSchema>;
 export type SolidItem = z.infer<typeof SolidItemSchema>;
 export type SolidShape = z.infer<typeof SolidShapeSchema>;
+export type RevolutionItem = z.infer<typeof RevolutionItemSchema>;
+export type RevolutionAxis = RevolutionItem["axis"];
 export type Paper = z.infer<typeof PaperSchema>;
 export type Domain = z.infer<typeof DomainSchema>;
 export type FunctionItem = z.infer<typeof FunctionItemSchema>;

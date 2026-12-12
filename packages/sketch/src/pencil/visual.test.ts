@@ -226,6 +226,18 @@ const CASES: Case[] = [
       items: [{ id: "brick", kind: "solid", shape: "cuboid", width: 4, depth: 2.5, height: 2, z: 2, color: "#7d3c98", style: "hatch" }],
     },
   },
+  // A solid of revolution that is not convex: outlines where it turns away, the generating curve (dashed behind it) and the axis.
+  {
+    name: "pencil-revolution",
+    width: 360,
+    height: 320,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: -4, zMax: 4 },
+      camera: { azimuth: -60, elevation: 25, zoom: 1 },
+      items: [{ id: "vase", kind: "revolution", expr: "2 + sin(1.5x)", from: "-3", to: "3", color: "#c0392b" }],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {

@@ -16,6 +16,7 @@ import {
   dimensionProblem,
   formatValue,
   itemErrors,
+  itemNoun,
   newFunction,
   newImplicit,
   newLabel,
@@ -24,6 +25,7 @@ import {
   newPoint,
   newPolar,
   newRegion,
+  newRevolution,
   newSolid,
   newSurface,
   newTangent,
@@ -31,6 +33,7 @@ import {
   patchFields,
   patchItem,
   removeItem,
+  revolutionVolume,
   solidProblems,
   sceneParams,
   type AnalysisOptions,
@@ -49,13 +52,14 @@ import {
   type PointInput,
   type PolarInput,
   type RegionInput,
+  type RevolutionInput,
   type Scene,
   type SolidInput,
   type SurfaceInput,
   type TangentInput,
 } from "@bluegraph/core";
 
-export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, SolidInput, SurfaceInput, TangentInput } from "@bluegraph/core";
+export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, RevolutionInput, SolidInput, SurfaceInput, TangentInput } from "@bluegraph/core";
 
 /** The result of an edit: a one-line summary, or the problems that stopped it. */
 export type EditResult = { ok: true; message: string; id?: string } | { ok: false; errors: string[] };
@@ -78,7 +82,7 @@ export interface ViewPatch {
   neatness?: number;
 }
 
-const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax" } as const;
+const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax", from: "from", to: "to" } as const;
 
 /** Problems with an item's expressions, one line each (empty when it compiles). `params` are the scene's parameters. */
 export function itemProblems(item: Item, params: Params = {}): string[] {
@@ -102,12 +106,17 @@ function describeError(source: string, error: ExpressionError): string {
   return part && part !== source.trim() ? `${error.message} (at "${part}")` : error.message;
 }
 
-/** A short description of an item, for tool results. */
-export function describeItem(item: Item): string {
+/** A short description of an item, for tool results; `params` are the scene's parameters (a solid of revolution tells its volume). */
+export function describeItem(item: Item, params: Params = {}): string {
   if (item.kind === "parameter") return `${item.id}: parameter ${item.name} = ${item.value} (from ${item.min} to ${item.max}, step ${item.step})`;
   const hidden = item.visible ? "" : ", hidden";
   if (item.kind === "surface") return `${item.id}: surface z = ${item.expr} (${item.color}${hidden})`;
   if (item.kind === "solid") return `${item.id}: ${item.shape} at (${item.x}, ${item.y}, ${item.z}) (${item.color}${hidden})`;
+  if (item.kind === "revolution") {
+    const volume = revolutionVolume(item, params);
+    const v = volume === null ? "" : `, volume ≈ ${formatValue(volume)}`;
+    return `${item.id}: solid of revolution of y = ${item.expr} for ${item.from} ≤ x ≤ ${item.to} around the ${item.axis}-axis (${item.color}${v}${hidden})`;
+  }
   if (item.kind === "implicit") return `${item.id}: curve ${item.equation} (${item.color}${hidden})`;
   if (item.kind === "parametric") return `${item.id}: parametric curve x = ${item.x}, y = ${item.y} for ${item.tMin} ≤ t ≤ ${item.tMax} (${item.color}${hidden})`;
   if (item.kind === "polar") return `${item.id}: polar curve r = ${item.r} for ${item.tMin} ≤ theta ≤ ${item.tMax} (${item.color}${hidden})`;
@@ -222,6 +231,11 @@ export class GraphSession {
     return this.#add(newSolid(this.#scene, input));
   }
 
+  addRevolution(input: RevolutionInput): EditResult {
+    if (input.expr === undefined || input.expr.trim() === "") return { ok: false, errors: ["Give f as an expression in x, for example sqrt(x); the region between its graph and the x-axis is turned."] };
+    return this.#add(newRevolution(this.#scene, input));
+  }
+
   addParameter(input: ParameterInput): EditResult {
     return this.#add(newParameter(this.#scene, input));
   }
@@ -249,7 +263,7 @@ export class GraphSession {
     if (this.#has(item.id)) return { ok: false, errors: [`An item with id "${item.id}" already exists.`] };
     const problems = itemProblems(item, sceneParams(this.#scene));
     if (problems.length > 0) return { ok: false, errors: problems };
-    return this.#commit(addItem(this.#scene, item), `Added ${describeItem(item)}.`, item.id);
+    return this.#commit(addItem(this.#scene, item), `Added ${describeItem(item, sceneParams(this.#scene))}.`, item.id);
   }
 
   /** Changes fields of one item; a region switches its shape as `patchItem` describes. */
@@ -259,7 +273,7 @@ export class GraphSession {
     const allowed = patchFields(item);
     const given = (Object.keys(patch) as (keyof ItemPatch)[]).filter((k) => patch[k] !== undefined);
     const wrong = given.filter((k) => !allowed.includes(k));
-    if (wrong.length > 0) return { ok: false, errors: [`A ${item.kind} has no field ${wrong.map((k) => `"${k}"`).join(", ")}; it has ${allowed.join(", ")}.`] };
+    if (wrong.length > 0) return { ok: false, errors: [`A ${itemNoun(item.kind)} has no field ${wrong.map((k) => `"${k}"`).join(", ")}; it has ${allowed.join(", ")}.`] };
     if (given.length === 0) return { ok: false, errors: ["Nothing to change."] };
     if (patch.inequality !== undefined && (patch.f !== undefined || patch.g !== undefined)) return { ok: false, errors: ["Give either an inequality or f and g, not both."] };
     if (item.kind === "region" && item.shape === "inequality" && patch.g !== undefined && patch.f === undefined) {
@@ -271,7 +285,7 @@ export class GraphSession {
     // Changing a parameter's name must not leave other items unreadable; any other item must itself be readable.
     const problems = updated.kind === "parameter" ? newProblems(this.#scene, next) : itemProblems(updated, sceneParams(next));
     if (problems.length > 0) return { ok: false, errors: problems };
-    return this.#commit(next, `Updated ${describeItem(updated)}.`, id);
+    return this.#commit(next, `Updated ${describeItem(updated, sceneParams(next))}.`, id);
   }
 
   removeItem(id: string): EditResult {

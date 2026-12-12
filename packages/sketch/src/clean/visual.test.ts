@@ -171,6 +171,30 @@ const CASES: Case[] = [
       ],
     },
   },
+  // A solid of revolution around the x-axis seen from the side: outlines along it, the generating curve behind (dashed), the axis dash-dot where it sticks out.
+  {
+    name: "revolution-x",
+    width: 360,
+    height: 320,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -1, xMax: 5, yMin: -3, yMax: 3, zMin: -3, zMax: 3 },
+      camera: { azimuth: -60, elevation: 25, zoom: 1 },
+      items: [{ id: "para", kind: "revolution", expr: "sqrt(x)", from: "0", to: "4", color: "#1f5fbf" }],
+    },
+  },
+  // Around the y-axis: a ring with a bowl inside, cut by the top of the box (a flat ring-shaped cap), the inner rims hidden; the generating curve on the inside.
+  {
+    name: "revolution-y-cut",
+    width: 360,
+    height: 320,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -4, xMax: 4, yMin: -1, yMax: 4, zMin: -4, zMax: 4 },
+      camera: { azimuth: 25, elevation: 30, zoom: 1 },
+      items: [{ id: "bowl", kind: "revolution", expr: "x^2/2", from: "1", to: "3", axis: "y", color: "#2e8b57" }],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {

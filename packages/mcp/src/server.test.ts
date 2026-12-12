@@ -41,7 +41,7 @@ function textOf(result: { content: Content[] }): string {
 describe("BlueGraph MCP server", () => {
   it("lists its tools and explains the notation", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_solid", "add_surface", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_revolution", "add_solid", "add_surface", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
     expect(client.getInstructions()).toMatch(/ln = natural log/);
   });
 
@@ -129,6 +129,18 @@ describe("BlueGraph MCP server", () => {
     const flat = await call("add_solid", { shape: "cube" });
     expect(flat.isError).toBe(true);
     expect(textOf(flat)).toMatch(/belongs to a 3D graph/);
+  });
+
+  it("draws a solid of revolution and tells its volume", async () => {
+    await call("new_graph", { dimension: "3d", xMin: -1, xMax: 5, yMin: -3, yMax: 3, zMin: -3, zMax: 3, azimuth: -60 });
+    expect(textOf(await call("add_revolution", { expr: "sqrt(x)", from: 0, to: "4" }))).toBe(
+      "Added v1: solid of revolution of y = sqrt(x) for 0 ≤ x ≤ 4 around the x-axis (#1f5fbf, volume ≈ 25.13).",
+    );
+    expect(textOf(await call("update_item", { id: "v1", from: 1, axis: "y" }))).toMatch(/for 1 ≤ x ≤ 4 around the y-axis/);
+    const result = await call("get_graph", { look: "clean" });
+    expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+    expect(textOf(result)).toMatch(/v1: solid of revolution .* volume ≈/);
+    expect(textOf(result)).not.toMatch(/cannot be drawn/);
   });
 
   it("draws a surface in a 3D graph and shows it in pencil", async () => {

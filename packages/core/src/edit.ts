@@ -11,11 +11,13 @@ import { compileFunction, evaluateConstant, type ExpressionError, type Params } 
 import { curveFieldErrors, type CurveField } from "./curves.js";
 import { parseInequality } from "./inequality.js";
 import { compileSurface } from "./space.js";
+import { revolutionFieldErrors, type RevolutionField } from "./revolution.js";
 import { nextColor, nextItemId, nextParameterName } from "./naming.js";
 import type { RegionField } from "./region.js";
 import {
   CURVE_RANGE_DEFAULTS,
   PARAMETER_DEFAULTS,
+  REVOLUTION_DEFAULTS,
   SolidItemSchema,
   REGION_DEFAULTS,
   type Domain,
@@ -28,6 +30,8 @@ import {
   type PointItem,
   type PolarItem,
   type RegionItem,
+  type RevolutionAxis,
+  type RevolutionItem,
   type Scene,
   type ShadingStyle,
   type SolidItem,
@@ -80,6 +84,11 @@ export interface ItemPatch {
   radius?: number;
   sides?: number;
   labels?: boolean;
+  /** Solid of revolution: the x-range (expressions), the axis, and whether the generating curve and the axis are shown. */
+  from?: string | number;
+  to?: string | number;
+  axis?: RevolutionAxis;
+  curve?: boolean;
 }
 
 const FUNCTION_FIELDS = ["expr", "color", "visible", "domain"] as const;
@@ -92,6 +101,7 @@ const IMPLICIT_FIELDS = ["equation", "color", "visible"] as const;
 const PARAMETRIC_FIELDS = ["x", "y", "tMin", "tMax", "color", "visible"] as const;
 const POLAR_FIELDS = ["r", "tMin", "tMax", "color", "visible"] as const;
 const SURFACE_FIELDS = ["expr", "color", "style", "visible"] as const;
+const REVOLUTION_FIELDS = ["expr", "from", "to", "axis", "curve", "color", "style", "visible"] as const;
 const SOLID_FIELDS = ["shape", "x", "y", "z", "side", "width", "depth", "height", "radius", "sides", "labels", "color", "style", "visible"] as const;
 
 /** The patch fields an item takes. A region takes f, g and inequality whatever its shape (see `patchItem`). */
@@ -119,6 +129,8 @@ export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
       return SURFACE_FIELDS;
     case "solid":
       return SOLID_FIELDS;
+    case "revolution":
+      return REVOLUTION_FIELDS;
   }
 }
 
@@ -379,6 +391,37 @@ export function newSolid(scene: Scene, input: SolidInput): SolidItem {
   };
 }
 
+export interface RevolutionInput {
+  /** f(x): the region between its graph and the x-axis is turned. */
+  expr?: string;
+  /** The x-range, as numbers or expressions (default 0 to 2). */
+  from?: string | number;
+  to?: string | number;
+  /** The axis it turns around (default x). */
+  axis?: RevolutionAxis;
+  /** Show the generating curve and the axis (default true). */
+  curve?: boolean;
+  id?: string;
+  color?: string;
+  style?: ShadingStyle;
+}
+
+/** A new solid of revolution of a 3D scene. */
+export function newRevolution(scene: Scene, input: RevolutionInput = {}): RevolutionItem {
+  return {
+    id: input.id ?? nextItemId(scene, "v"),
+    kind: "revolution",
+    expr: input.expr ?? "",
+    from: String(input.from ?? REVOLUTION_DEFAULTS.from),
+    to: String(input.to ?? REVOLUTION_DEFAULTS.to),
+    axis: input.axis ?? REVOLUTION_DEFAULTS.axis,
+    curve: input.curve ?? true,
+    color: input.color ?? nextColor(scene),
+    style: input.style ?? "crosshatch",
+    visible: true,
+  };
+}
+
 /** Why a solid's numbers are not usable (one line each); empty when they are. The schema's rules, in words. */
 export function solidProblems(item: SolidItem): string[] {
   const parsed = SolidItemSchema.safeParse(item);
@@ -444,7 +487,7 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
     if (value === null && (key === "domain" || key === "label")) delete next[key];
     else if (key === "domain") next.domain = { ...(value as Domain) };
     else if ((key === "x" || key === "y") && (item.kind === "point" || item.kind === "parametric")) next[key] = String(value);
-    else if (key === "tMin" || key === "tMax") next[key] = String(value);
+    else if (key === "tMin" || key === "tMax" || key === "from" || key === "to") next[key] = String(value);
     else if ((key === "x" || key === "y") && (item.kind === "label" || item.kind === "solid")) next[key] = typeof value === "string" ? Number(value) : value;
     else next[key] = value;
   }
@@ -476,7 +519,7 @@ export function setRegionShape(scene: Scene, id: string, shape: RegionItem["shap
 }
 
 /** A text field of an item that holds an expression. */
-export type ItemField = "expr" | RegionField | "x" | "y" | "at" | CurveField;
+export type ItemField = "expr" | RegionField | "x" | "y" | "at" | CurveField | RevolutionField;
 
 /** An expression of an item that cannot be read. */
 export interface FieldError {
@@ -493,6 +536,7 @@ export interface FieldError {
  */
 export function itemErrors(item: Item, params: Params = {}): FieldError[] {
   if (item.kind === "implicit" || item.kind === "parametric" || item.kind === "polar") return curveFieldErrors(item, params);
+  if (item.kind === "revolution") return revolutionFieldErrors(item, params);
   const fields: [ItemField, string][] = (() => {
     switch (item.kind) {
       case "function":

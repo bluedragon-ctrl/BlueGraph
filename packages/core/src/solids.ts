@@ -295,10 +295,13 @@ function tolerance(box: Box): number {
  * bottom of the box. Where a wall cuts it, the cut becomes a flat face (a
  * cap) whose outline is a crease, so a student sees where the solid was
  * cut. Letters stay only at corners inside the box. A solid inside the box
- * comes back unchanged. Solids are convex, so the cap on a wall is that wall
- * cut by the planes of all faces.
+ * comes back unchanged. For a convex solid (no `insideOf`) the cap on a wall
+ * is that wall cut by the planes of all faces. A solid that need not be
+ * convex gives `insideOf`, how far a point is inside it (negative outside):
+ * its caps are traced on a grid over the wall (marching squares), and the
+ * cut outline is where its faces meet the wall.
  */
-export function clipSolidMesh(mesh: SolidMesh, box: Box): SolidMesh {
+export function clipSolidMesh(mesh: SolidMesh, box: Box, insideOf?: (p: Vec3) => number): SolidMesh {
   const eps = tolerance(box);
   const walls = wallsOf(box).filter((w) => mesh.vertices.some((v) => inside(w, v) < -eps));
   if (walls.length === 0) return mesh;
@@ -373,12 +376,6 @@ export function clipSolidMesh(mesh: SolidMesh, box: Box): SolidMesh {
     }
   }
 
-  // Caps: each wall that cuts the solid, cut by the planes of all faces (the solid is convex).
-  const planes = mesh.faces.map((face) => {
-    const points = face.corners.map((i) => mesh.vertices[i]!);
-    const normal = newell(points);
-    return { normal, offset: dot(normal, points[0]!) };
-  });
   const span = Math.max(box.xMax - box.xMin, box.yMax - box.yMin, box.zMax - box.zMin);
   const near = 1e-7 * span;
   const snap = (point: Vec3): number => {
@@ -387,17 +384,41 @@ export function clipSolidMesh(mesh: SolidMesh, box: Box): SolidMesh {
     vertices.push(point);
     return vertices.length - 1;
   };
-  for (const w of walls) {
-    let polygon = wallRectangle(box, w);
-    for (const { normal, offset } of planes) {
-      polygon = clipPolygon(polygon, (q) => offset - dot(normal, q), eps);
-      if (polygon.length < 3) break;
+  if (insideOf) {
+    // The cut outline: sides of the cut faces that lie on a wall.
+    const onWall = (v: number) => walls.some((w) => Math.abs(inside(w, vertices[v]!)) <= eps);
+    for (const face of faces) {
+      face.corners.forEach((a, k) => {
+        const b = face.corners[(k + 1) % face.corners.length]!;
+        if (onWall(a) && onWall(b) && walls.some((w) => Math.abs(inside(w, vertices[a]!)) <= eps && Math.abs(inside(w, vertices[b]!)) <= eps)) segments.push([a, b]);
+      });
     }
-    if (polygon.length < 3) continue;
-    const corners = polygon.map(snap).filter((v, k, all) => v !== all[(k + all.length - 1) % all.length]);
-    if (corners.length < 3) continue;
-    faces.push({ corners });
-    corners.forEach((v, k) => segments.push([v, corners[(k + 1) % corners.length]!]));
+    for (const w of walls) {
+      for (const polygon of wallCaps(box, w, insideOf)) {
+        const start = vertices.length;
+        for (const q of polygon) vertices.push(q);
+        faces.push({ corners: polygon.map((_, k) => start + k) });
+      }
+    }
+  } else {
+    // Caps of a convex solid: each wall that cuts it, cut by the planes of all faces.
+    const planes = mesh.faces.map((face) => {
+      const points = face.corners.map((i) => mesh.vertices[i]!);
+      const normal = newell(points);
+      return { normal, offset: dot(normal, points[0]!) };
+    });
+    for (const w of walls) {
+      let polygon = wallRectangle(box, w);
+      for (const { normal, offset } of planes) {
+        polygon = clipPolygon(polygon, (q) => offset - dot(normal, q), eps);
+        if (polygon.length < 3) break;
+      }
+      if (polygon.length < 3) continue;
+      const corners = polygon.map(snap).filter((v, k, all) => v !== all[(k + all.length - 1) % all.length]);
+      if (corners.length < 3) continue;
+      faces.push({ corners });
+      corners.forEach((v, k) => segments.push([v, corners[(k + 1) % corners.length]!]));
+    }
   }
 
   // Keep the vertices in use, each segment once.
@@ -427,6 +448,75 @@ export function clipSolidMesh(mesh: SolidMesh, box: Box): SolidMesh {
   const outVertices: Vec3[] = new Array(used.size);
   for (const [v, index] of used) outVertices[index] = vertices[v]!;
   return { vertices: outVertices, faces: outFaces, creases, labels };
+}
+
+/** Grid cells per side of a wall for the caps of a solid that need not be convex. */
+const CAP_CELLS = 64;
+
+/**
+ * Where a wall of the box lies inside a solid, as small flat polygons
+ * (counter-clockwise seen from outside the box): marching squares over a
+ * grid on the wall, with whole runs of cells inside joined into one strip.
+ */
+function wallCaps(box: Box, w: Wall, insideOf: (p: Vec3) => number): Vec3[][] {
+  const lo = [box.xMin, box.yMin, box.zMin];
+  const hi = [box.xMax, box.yMax, box.zMax];
+  const b = ((w.axis + 1) % 3) as 0 | 1 | 2;
+  const c = ((w.axis + 2) % 3) as 0 | 1 | 2;
+  const n = CAP_CELLS;
+  const u = (i: number) => lo[b]! + ((hi[b]! - lo[b]!) * i) / n;
+  const v = (j: number) => lo[c]! + ((hi[c]! - lo[c]!) * j) / n;
+  const at = (s: number, t: number): Vec3 => {
+    const p: [number, number, number] = [0, 0, 0];
+    p[w.axis] = w.value;
+    p[b] = s;
+    p[c] = t;
+    return p;
+  };
+  const values = new Float64Array((n + 1) * (n + 1));
+  for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) values[j * (n + 1) + i] = insideOf(at(u(i), v(j)));
+  const value = (i: number, j: number) => values[j * (n + 1) + i]!;
+  const out: Vec3[][] = [];
+  // (b, c, axis) is right-handed: b → c is counter-clockwise seen from +axis.
+  const orient = (polygon: Vec3[]) => (w.side > 0 ? polygon : polygon.reverse());
+  for (let j = 0; j < n; j++) {
+    let run = -1;
+    const flush = (end: number) => {
+      if (run < 0) return;
+      out.push(orient([at(u(run), v(j)), at(u(end), v(j)), at(u(end), v(j + 1)), at(u(run), v(j + 1))]));
+      run = -1;
+    };
+    for (let i = 0; i < n; i++) {
+      // The cell's corners counter-clockwise in (b, c).
+      const corners: [number, number][] = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+      const inCount = corners.filter(([ci, cj]) => value(ci, cj) >= 0).length;
+      if (inCount === 4) {
+        if (run < 0) run = i;
+        continue;
+      }
+      flush(i);
+      if (inCount === 0) continue;
+      const polygon: Vec3[] = [];
+      corners.forEach(([ci, cj], k) => {
+        const [di, dj] = corners[(k + 1) % 4]!;
+        const a = value(ci, cj);
+        const d = value(di, dj);
+        if (a >= 0) polygon.push(at(u(ci), v(cj)));
+        if (a >= 0 !== d >= 0) {
+          const t = a / (a - d);
+          polygon.push(at(u(ci) + (u(di) - u(ci)) * t, v(cj) + (v(dj) - v(cj)) * t));
+        }
+      });
+      // A corner exactly on the outline is also the crossing next to it.
+      const distinct = polygon.filter((q, k) => {
+        const prev = polygon[(k + polygon.length - 1) % polygon.length]!;
+        return q[b] !== prev[b] || q[c] !== prev[c];
+      });
+      if (distinct.length >= 3) out.push(orient(distinct));
+    }
+    flush(n);
+  }
+  return out;
 }
 
 /** The wall of the box as a rectangle, counter-clockwise seen from outside the box. */
