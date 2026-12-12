@@ -424,7 +424,7 @@ export const SliceSectionSchema = z
  * (x, y, z) and the axis is upright; each half of the cone is `height` tall
  * and `radius` wide at its end. The plane is tilted by `tilt` degrees from
  * the horizontal (turning around a line parallel to the y-axis) and lies
- * `distance` from the apex. Tilt 0 gives a circle, less than 90° minus the
+ * `distance` from the apex (both may use parameters). Tilt 0 gives a circle, less than 90° minus the
  * cone's half-angle an ellipse, exactly that a parabola, more a hyperbola.
  * `inset` shows the curve in the plane beside the picture.
  */
@@ -437,8 +437,9 @@ export const ConicSectionSchema = z
     z: z.number().finite().default(0),
     height: z.number().finite().positive().default(CONIC_DEFAULTS.height),
     radius: z.number().finite().positive().default(CONIC_DEFAULTS.radius),
-    tilt: z.number().min(0).max(90).default(CONIC_DEFAULTS.tilt),
-    distance: z.number().finite().default(CONIC_DEFAULTS.distance),
+    /** A number, or an expression in the parameters such as `a`; `resolveConic` works it out. */
+    tilt: z.union([z.number().min(0).max(90), z.string()]).default(CONIC_DEFAULTS.tilt),
+    distance: z.union([z.number().finite(), z.string()]).default(CONIC_DEFAULTS.distance),
     plane: z.boolean().default(true),
     inset: z.boolean().default(true),
   })

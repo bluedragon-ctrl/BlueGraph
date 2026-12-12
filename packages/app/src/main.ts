@@ -11,6 +11,7 @@ import { mountConicList, mountCutList, mountSliceList } from "./section-list.js"
 import { mountParameterList } from "./parameter-list.js";
 import { mountGraph } from "./graph.js";
 import { example3dScene, exampleScene } from "./example.js";
+import { mountExamplesPicker } from "./examples-picker.js";
 import { connectLive } from "./live.js";
 import { mountKeypad } from "./keypad.js";
 import { mountLookControls } from "./look-controls.js";
@@ -41,6 +42,7 @@ const top = document.createElement("div");
 top.className = "panel-top";
 panel.append(top);
 mountDimensionSwitch(top, store, { fresh: (dimension) => (dimension === "3d" ? example3dScene() : exampleScene()) });
+mountExamplesPicker(panel, store, { onLoadFlat: () => graph.fitView(store.scene.view) });
 mountParameterList(panel, store, { sweepMs: () => SWEEP_MS[parameterSpeed] });
 
 // The lists and view settings of each dimension; only the scene's dimension is shown.

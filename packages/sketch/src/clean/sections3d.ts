@@ -19,6 +19,7 @@ import {
   cutTargetMesh,
   planeInBox,
   planeSection,
+  resolveConic,
   sceneParams,
   sectionFieldErrors,
   sliceGeometry,
@@ -116,7 +117,9 @@ export function viewSections(scene: Scene, box: BoxLayout, solids: readonly Soli
       });
       continue;
     }
-    const g = conicGeometry(item);
+    const resolved = resolveConic(item, params);
+    if (!resolved.ok) continue;
+    const g = conicGeometry(resolved.conic);
     const host = solids.find((s) => s.item.id === item.id) ?? null;
     const plane = item.plane ? planeInBox(g.plane, scene.box) : [];
     const view: SectionView = {

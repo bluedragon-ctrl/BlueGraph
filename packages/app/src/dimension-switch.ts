@@ -5,7 +5,7 @@
  * `fresh` (the app's example).
  *
  * When the scene's dimension changes elsewhere (Claude through the live view),
- * the switch follows it.
+ * the switch follows it, and still remembers the graph that was left.
  */
 import type { Dimension, Scene } from "@bluegraph/core";
 import type { SceneStore } from "./store.js";
@@ -21,10 +21,15 @@ export class DimensionMemory {
 
   constructor(private readonly fresh: (dimension: Dimension) => Scene) {}
 
+  /** Keeps `scene` as the last one of its dimension. */
+  remember(scene: Scene): void {
+    this.#scenes.set(scene.dimension, scene);
+  }
+
   /** The scene to show after switching from `current` to `target` (the same scene if it already is `target`). */
   switchTo(current: Scene, target: Dimension): Scene {
     if (current.dimension === target) return current;
-    this.#scenes.set(current.dimension, current);
+    this.remember(current);
     const next = this.#scenes.get(target) ?? this.fresh(target);
     // Pencil randomness stays the same across the switch.
     return next.seed === current.seed ? next : { ...next, seed: current.seed };
@@ -61,7 +66,10 @@ export function mountDimensionSwitch(container: HTMLElement, store: SceneStore, 
   }
   show(store.scene.dimension);
   const unsubscribe = store.subscribe((scene, previous) => {
-    if (scene.dimension !== previous.dimension) show(scene.dimension);
+    if (scene.dimension === previous.dimension) return;
+    // Also when a teaching graph or the live view changed the dimension.
+    memory.remember(previous);
+    show(scene.dimension);
   });
   return () => {
     unsubscribe();

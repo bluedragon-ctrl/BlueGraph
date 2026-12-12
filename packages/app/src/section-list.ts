@@ -16,6 +16,7 @@ import {
   conicCurve,
   conicTilt,
   conicType,
+  resolveConic,
   cutGeometry,
   cutTargetMesh,
   formatValue,
@@ -57,8 +58,9 @@ interface Checked {
   fields: Record<string, HTMLElement>;
 }
 
-function checkSection(body: Checked, li: HTMLLIElement, item: SectionItem, scene: Scene): void {
-  const key = checkKey(item, scene);
+/** `values` adds what the errors depend on besides the names, such as a tilt that left its range with its slider. */
+function checkSection(body: Checked, li: HTMLLIElement, item: SectionItem, scene: Scene, values = ""): void {
+  const key = checkKey(item, scene) + values;
   if (body.checked === key) return;
   body.checked = key;
   const problem = firstError(item, scene);
@@ -335,17 +337,22 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
     noun: "conic section",
     items: (scene) => scene.items.filter((i: Item): i is ConicSection => i.kind === "section" && i.shape === "conic"),
     create: (scene) => newSection(scene, { shape: "conic", curve: "ellipse" }) as ConicSection,
-    build: (doc, _id, edit) => body(doc, edit),
-    update(b, item, n) {
+    build: (doc, id, edit) => body(doc, id, edit),
+    update(b, item, n, li, scene) {
       b.current = item;
-      const type = conicType(item);
-      // The preset that gives this tilt, if any.
-      b.curve.value = conicCurve(item) ?? "";
+      const resolved = resolveConic(item, sceneParams(scene));
+      // The preset that gives this tilt, if any (none for an expression, which changes with its slider).
+      b.curve.value = (resolved.ok && typeof item.tilt === "number" ? conicCurve(resolved.conic) : null) ?? "";
       b.curve.setAttribute("aria-label", `Conic section ${n}: curve`);
-      b.type.textContent = type;
+      b.type.textContent = resolved.ok ? conicType(resolved.conic) : "";
+      // Before the fields are filled: a field marked invalid is not rewritten.
+      checkSection(b, li, item, scene, resolved.ok ? "" : JSON.stringify(resolved.errors));
       for (const key of ["tilt", "distance", "height", "radius", "x", "y", "z"] as const) {
-        b.numbers[key].setAttribute("aria-label", `Conic section ${n}: ${key}`);
-        show(b.numbers[key], item[key], key === "tilt" ? 90 : 1);
+        const input = b.numbers[key];
+        input.setAttribute("aria-label", `Conic section ${n}: ${key}`);
+        const value = item[key];
+        if (typeof value === "string") setValue(input, value);
+        else show(input, value, key === "tilt" ? 90 : 1);
       }
       b.plane.checked = item.plane;
       b.plane.setAttribute("aria-label", `Conic section ${n}: show the plane`);
@@ -354,7 +361,8 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
     },
   });
 
-  function body(doc: Document, edit: (patch: ItemPatch) => void) {
+  function body(doc: Document, id: string, edit: (patch: ItemPatch) => void) {
+    const error = errorLine(doc, `cs-error-${id}`);
     const state = { current: null as ConicSection | null };
     const curve = el(doc, "select", "so-shape");
     const custom = el(doc, "option", "");
@@ -383,11 +391,15 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
       return field(doc, key === "tilt" ? "tilt °" : key, numbers[key]);
     };
     const positive = (v: number) => (v > 0 ? null : "Must be greater than 0.");
-    const plane = el(doc, "div", "an-at so-place");
-    plane.append(
-      number("tilt", (v) => (v >= 0 && v <= 90 ? null : "The tilt is from 0° to 90°.")),
-      number("distance", () => null),
-    );
+    // The plane's numbers may use parameters.
+    const expression = (key: "tilt" | "distance") => {
+      const input = expressionInput(doc, "number or a", (v) => edit({ [key]: v }));
+      input.setAttribute("aria-describedby", error.id);
+      numbers[key] = input;
+      return prefixedField(doc, key === "tilt" ? "tilt °" : key, input);
+    };
+    const plane = el(doc, "div", "cs-numbers");
+    plane.append(expression("tilt"), expression("distance"));
     const cone = el(doc, "div", "an-at so-place");
     const apex = el(doc, "span", "range-dash");
     apex.textContent = "apex";
@@ -397,7 +409,8 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
     const top = el(doc, "div", "an-at so-place");
     top.append(curve, type, planeBox.box, insetBox.box);
     const main = el(doc, "div", "fn-main an-main");
-    main.append(top, plane, cone);
-    return Object.assign(state, { main, focus: curve as HTMLElement, curve, type, numbers, plane: planeBox.input, inset: insetBox.input });
+    main.append(top, plane, cone, error);
+    const fields = { tilt: numbers.tilt, distance: numbers.distance } as Record<string, HTMLElement>;
+    return Object.assign(state, { main, focus: curve as HTMLElement, curve, type, numbers, plane: planeBox.input, inset: insetBox.input, error, fields, checked: null as string | null });
   }
 }

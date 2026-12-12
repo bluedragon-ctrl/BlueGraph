@@ -113,8 +113,8 @@ export interface ItemPatch {
   /** Plane cut: three points of the plane (instead of `equation`). */
   points?: Point3[];
   /** Conic section: the plane's tilt (degrees from the horizontal) and distance from the apex. */
-  tilt?: number;
-  distance?: number;
+  tilt?: number | string;
+  distance?: number | string;
   /** Slice and conic section: show the cutting plane. Conic section: show the curve in 2D beside the picture. */
   plane?: boolean;
   inset?: boolean;
@@ -507,8 +507,8 @@ export interface SectionInput {
   z?: number;
   height?: number;
   radius?: number;
-  tilt?: number;
-  distance?: number;
+  tilt?: number | string;
+  distance?: number | string;
   /** Conic: the curve the tilt is chosen for when `tilt` is left out. */
   curve?: "circle" | "ellipse" | "parabola" | "hyperbola";
   /** Conic: show the curve in 2D beside the picture (default true). */
@@ -516,6 +516,20 @@ export interface SectionInput {
   id?: string;
   color?: string;
   style?: ShadingStyle;
+}
+
+/**
+ * A text that is just a number becomes that number; an expression stays text.
+ * So does a number still being typed ("63."), which the field must not rewrite.
+ */
+function plainNumber(value: number | string): number | string {
+  return typeof value === "string" && value.trim() !== "" && String(Number(value)) === value.trim() && Number.isFinite(Number(value)) ? Number(value) : value;
+}
+
+/** `plainNumber` for a tilt: a number outside 0 to 90 stays text, so that it is reported like any other bad entry. */
+function plainTilt(value: number | string): number | string {
+  const n = plainNumber(value);
+  return typeof value === "string" && typeof n === "number" && (n < 0 || n > 90) ? value : n;
 }
 
 /** A plane through about the middle of a solid, tilted so it cuts a typical section (a cube's is a hexagon). */
@@ -550,8 +564,8 @@ export function newSection(scene: Scene, input: SectionInput): SectionItem {
     y: input.y ?? 0,
     z: input.z ?? 0,
     ...size,
-    tilt: input.tilt ?? (input.curve ? conicTilt(size, input.curve) : CONIC_DEFAULTS.tilt),
-    distance: input.distance ?? CONIC_DEFAULTS.distance,
+    tilt: input.tilt !== undefined ? plainTilt(input.tilt) : input.curve ? conicTilt(size, input.curve) : CONIC_DEFAULTS.tilt,
+    distance: plainNumber(input.distance ?? CONIC_DEFAULTS.distance),
     plane: input.plane ?? true,
     inset: input.inset ?? true,
   };
@@ -641,12 +655,14 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
     else if (key === "tMin" || key === "tMax" || key === "from" || key === "to") next[key] = String(value);
     else if ((key === "x" || key === "y") && (item.kind === "label" || item.kind === "solid" || item.kind === "section")) next[key] = typeof value === "string" ? Number(value) : value;
     else if (key === "at" && item.kind === "section") next.at = String(value);
+    else if (key === "tilt") next.tilt = plainTilt(value as number | string);
+    else if (key === "distance") next.distance = plainNumber(value as number | string);
     else if (key === "points") next.points = (value as Point3[]).map((p) => [...p]);
     else next[key] = value;
   }
   if (item.kind === "section" && item.shape === "conic" && patch.tilt === undefined && (patch.height !== undefined || patch.radius !== undefined)) {
     // A plane chosen for a curve (a parabola, say) keeps giving that curve when the cone changes.
-    const curve = conicCurve(item);
+    const curve = typeof item.tilt === "number" ? conicCurve({ ...item, tilt: item.tilt }) : null;
     if (curve) next.tilt = conicTilt(next as ConicSection, curve);
   }
   if (item.kind === "parameter" && patch.value === undefined) {

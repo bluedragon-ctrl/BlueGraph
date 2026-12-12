@@ -22,7 +22,7 @@ import type { Box, ConicSection, CutSection, Item, Point3, SectionItem, SliceAxi
 import type { Vec2 } from "./view.js";
 
 /** Which field of a section an error is in. */
-export type SectionField = "of" | "equation" | "points" | "at";
+export type SectionField = "of" | "equation" | "points" | "at" | "tilt" | "distance";
 
 /** A plane: the points p with normal · p = offset (normal of length 1). */
 export interface Plane {
@@ -522,6 +522,38 @@ export function sliceGeometry(item: SliceSection, surfaceExpr: string, box: Box,
 
 // --- conic sections ---------------------------------------------------------------
 
+/** A conic whose tilt and distance have been worked out to numbers (see `resolveConic`). */
+export type ResolvedConic = Omit<ConicSection, "tilt" | "distance"> & { tilt: number; distance: number };
+
+/** The numbers of a conic's tilt and distance with the parameters `params`, or what is wrong with them. */
+export function resolveConic(
+  item: ConicSection,
+  params: Params = {},
+): { ok: true; conic: ResolvedConic } | { ok: false; errors: { field: "tilt" | "distance"; source: string; error: ExpressionError }[] } {
+  const errors: { field: "tilt" | "distance"; source: string; error: ExpressionError }[] = [];
+  const read = (field: "tilt" | "distance"): number => {
+    const value = item[field];
+    if (typeof value === "number") return value;
+    const fail = (error: ExpressionError) => {
+      errors.push({ field, source: value, error });
+      return NaN;
+    };
+    if (value.trim() === "") return fail({ message: `Type the ${field}, as a number or with a parameter such as a.`, start: 0, end: 0 });
+    const r = evaluateConstant(value, params);
+    if (!r.ok) return fail(r.error);
+    if (!Number.isFinite(r.value)) return fail({ message: "This value is not a number.", ...whole(value) });
+    if (field === "tilt") {
+      // A slider's steps may miss the ends by a rounding error.
+      if (r.value < -1e-9 || r.value > 90 + 1e-9) return fail({ message: `The tilt is from 0° to 90°; this is ${Math.round(r.value * 100) / 100}°.`, ...whole(value) });
+      return Math.min(90, Math.max(0, r.value));
+    }
+    return r.value;
+  };
+  const tilt = read("tilt");
+  const distance = read("distance");
+  return errors.length > 0 ? { ok: false, errors } : { ok: true, conic: { ...item, tilt, distance } };
+}
+
 export type ConicType = "circle" | "ellipse" | "parabola" | "hyperbola" | "point" | "line" | "two lines";
 
 /** The cone's half-angle (between its axis and its side), in degrees. */
@@ -537,13 +569,13 @@ export function coneHalfAngle(item: Pick<ConicSection, "radius" | "height">): nu
 export const PARABOLA_TOLERANCE = 0.05;
 
 /** The tilt the plane of a conic is drawn with: the item's, or the parabola's exactly when it is that close to it. */
-export function conicPlaneTilt(item: Pick<ConicSection, "radius" | "height" | "tilt">): number {
+export function conicPlaneTilt(item: Pick<ResolvedConic, "radius" | "height" | "tilt">): number {
   const critical = 90 - coneHalfAngle(item);
   return Math.abs(item.tilt - critical) <= PARABOLA_TOLERANCE ? critical : item.tilt;
 }
 
 /** The curve the plane cuts from the (endless) double cone. */
-export function conicType(item: Pick<ConicSection, "radius" | "height" | "tilt" | "distance">): ConicType {
+export function conicType(item: Pick<ResolvedConic, "radius" | "height" | "tilt" | "distance">): ConicType {
   const critical = 90 - coneHalfAngle(item);
   const through = Math.abs(item.distance) < 1e-12;
   if (Math.abs(item.tilt - critical) <= PARABOLA_TOLERANCE) return through ? "line" : "parabola";
@@ -553,7 +585,7 @@ export function conicType(item: Pick<ConicSection, "radius" | "height" | "tilt" 
 }
 
 /** The curve whose tilt (see `conicTilt`) the item has, or null for a tilt set by hand. */
-export function conicCurve(item: Pick<ConicSection, "radius" | "height" | "tilt">): ConicCurve | null {
+export function conicCurve(item: Pick<ResolvedConic, "radius" | "height" | "tilt">): ConicCurve | null {
   if (Math.abs(item.tilt - conicTilt(item, "parabola")) <= PARABOLA_TOLERANCE) return "parabola";
   return CONIC_CURVES.find((c) => c !== "parabola" && Math.abs(conicTilt(item, c) - item.tilt) < 1e-9) ?? null;
 }
@@ -599,7 +631,7 @@ export interface ConicGeometry {
 const CONIC_SAMPLES = 96;
 
 /** The frame of the conic's plane. */
-export function conicFrame(item: ConicSection): ConicFrame {
+export function conicFrame(item: ResolvedConic): ConicFrame {
   const t = (conicPlaneTilt(item) * Math.PI) / 180;
   // The plane falls towards +x; (u, v, normal) is right-handed.
   const u: Vec3 = [Math.cos(t), 0, -Math.sin(t)];
@@ -650,7 +682,7 @@ export function conicCone(item: ConicSection): { shape: RevolutionShape; apex: V
  * coefficient k² sin² t − cos² t is negative for an ellipse, 0 for a
  * parabola and positive for a hyperbola. The cone ends where |Qz| = height.
  */
-export function conicGeometry(item: ConicSection): ConicGeometry {
+export function conicGeometry(item: ResolvedConic): ConicGeometry {
   const frame = conicFrame(item);
   const t = (conicPlaneTilt(item) * Math.PI) / 180;
   const [sin, cos] = [Math.sin(t), Math.cos(t)];
@@ -746,11 +778,13 @@ export function conicGeometry(item: ConicSection): ConicGeometry {
 /**
  * The problems with a section, in field order: the item it is of (it must
  * exist among `items` and be of the right kind), the plane of a cut, the
- * values of a slice. A conic has none (its numbers are checked by the
- * schema).
+ * values of a slice, the tilt and distance of a conic.
  */
 export function sectionFieldErrors(item: SectionItem, params: Params = {}, items: readonly Item[] = []): { field: SectionField; source: string; error: ExpressionError }[] {
-  if (item.shape === "conic") return [];
+  if (item.shape === "conic") {
+    const r = resolveConic(item, params);
+    return r.ok ? [] : r.errors;
+  }
   const out: { field: SectionField; source: string; error: ExpressionError }[] = [];
   const target = sectionTarget(item, items, SECTION_TARGETS[item.shape]);
   if (!target.ok) out.push({ field: "of", source: item.of, error: target.error });

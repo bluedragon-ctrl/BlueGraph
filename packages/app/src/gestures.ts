@@ -2,9 +2,19 @@
  * Pan and zoom maths for pointer gestures, in screen pixels (2D), and orbit
  * and zoom of the camera (3D). Pure functions: the DOM wiring is in `graph.ts`.
  */
-import { ORBIT_DEGREES_PER_PIXEL, createViewTransform, orbitCamera, panView, zoomCamera, zoomView, type Camera, type ViewRange } from "@bluegraph/core";
+import { ORBIT_DEGREES_PER_PIXEL, createViewTransform, orbitCamera, panView, zoomCamera, zoomView, type Camera, type ViewRange, type ViewTransform } from "@bluegraph/core";
 
 export type Point = readonly [number, number];
+
+/** The world point under screen point (px, py) as "(x, y)", with just enough decimals to tell neighbouring pixels apart. */
+export function formatPoint(t: ViewTransform, px: number, py: number): string {
+  const [x, y] = t.toWorld(px, py);
+  const format = (v: number, scale: number): string => {
+    const text = v.toFixed(Math.min(20, Math.max(0, Math.ceil(Math.log10(scale)))));
+    return Number(text) === 0 ? text.replace("-", "") : text;
+  };
+  return `(${format(x, t.scaleX)}, ${format(y, t.scaleY)})`;
+}
 
 /** The view after dragging the graph from screen point `from` to `to`. */
 export function dragView(view: ViewRange, width: number, height: number, from: Point, to: Point): ViewRange {

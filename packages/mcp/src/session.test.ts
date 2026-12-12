@@ -1,4 +1,4 @@
-import { PENCIL_COLORS } from "@bluegraph/core";
+import { PENCIL_COLORS, createScene } from "@bluegraph/core";
 import { describe, expect, it, vi } from "vitest";
 import { GraphSession, describeAnalysis, sceneProblems } from "./session.js";
 
@@ -327,5 +327,14 @@ describe("curves", () => {
     const s = new GraphSession();
     s.newGraph({ dimension: "3d" });
     expect(describeAnalysis(s.scene)).toMatch(/2D graphs/);
+  });
+});
+
+describe("a conic with a parameter", () => {
+  it("takes an expression for the tilt and says what it gives", () => {
+    const s = new GraphSession(createScene("3d"));
+    s.addParameter({ name: "a", value: 30, min: 0, max: 90 });
+    expect(s.addSection({ shape: "conic", id: "c", tilt: "a" })).toMatchObject({ ok: true, message: expect.stringContaining("an ellipse") });
+    expect(s.addSection({ shape: "conic", id: "d", tilt: "k" })).toMatchObject({ ok: false });
   });
 });

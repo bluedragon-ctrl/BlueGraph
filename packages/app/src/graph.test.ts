@@ -133,4 +133,25 @@ describe("graph", () => {
     expect(render).toHaveBeenCalledTimes(1);
     expect(render.mock.calls[0]![0]).toMatchObject({ dimension: "3d" });
   });
+
+  it("shows the x and y under the mouse on a 2D graph only", () => {
+    const coords = container.querySelector<HTMLElement>(".graph-coords")!;
+    const move = (pointerType: string, x: number, y: number) =>
+      canvas().dispatchEvent(new PointerEvent("pointermove", { pointerId: 1, pointerType, clientX: x, clientY: y, bubbles: true }));
+    store.update((s) => ({ ...s, view: { xMin: -20, xMax: 20, yMin: -15, yMax: 15 } }));
+    expect(coords.hidden).toBe(true);
+    move("mouse", 250, 100);
+    expect(coords.hidden).toBe(false);
+    expect(coords.textContent).toBe("(5.0, 5.0)");
+    // A zoom under a still pointer updates the numbers.
+    store.update((s) => ({ ...s, view: { xMin: -2, xMax: 2, yMin: -1.5, yMax: 1.5 } }));
+    expect(coords.textContent).toBe("(0.50, 0.50)");
+    canvas().dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+    expect(coords.hidden).toBe(true);
+    move("touch", 250, 100);
+    expect(coords.hidden).toBe(true);
+    move("mouse", 250, 100);
+    store.set(createScene("3d"));
+    expect(coords.hidden).toBe(true);
+  });
 });
