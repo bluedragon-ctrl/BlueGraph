@@ -42,6 +42,7 @@ import {
   type SectionShape,
   type SliceAxis,
   type ShadingStyle,
+  type CleanStyle,
   type SolidItem,
   type SolidShape,
   type SurfaceItem,
@@ -65,6 +66,8 @@ export interface ItemPatch {
   color?: string;
   visible?: boolean;
   style?: ShadingStyle;
+  /** Surface and solid: how the clean look draws it. */
+  clean?: CleanStyle;
   tone?: number;
   angle?: number;
   domain?: Domain | null;
@@ -126,12 +129,12 @@ const TANGENT_FIELDS = ["f", "fId", "at", "color", "visible"] as const;
 const IMPLICIT_FIELDS = ["equation", "color", "visible"] as const;
 const PARAMETRIC_FIELDS = ["x", "y", "tMin", "tMax", "color", "visible"] as const;
 const POLAR_FIELDS = ["r", "tMin", "tMax", "color", "visible"] as const;
-const SURFACE_FIELDS = ["expr", "color", "style", "visible"] as const;
-const REVOLUTION_FIELDS = ["expr", "from", "to", "axis", "curve", "color", "style", "visible"] as const;
+const SURFACE_FIELDS = ["expr", "color", "style", "clean", "visible"] as const;
+const REVOLUTION_FIELDS = ["expr", "from", "to", "axis", "curve", "color", "style", "clean", "visible"] as const;
 const CUT_FIELDS = ["of", "equation", "points", "color", "style", "visible"] as const;
 const SLICE_FIELDS = ["of", "axis", "at", "plane", "color", "style", "visible"] as const;
 const CONIC_FIELDS = ["x", "y", "z", "height", "radius", "tilt", "distance", "plane", "inset", "color", "style", "visible"] as const;
-const SOLID_FIELDS = ["shape", "x", "y", "z", "side", "width", "depth", "height", "radius", "sides", "labels", "color", "style", "visible"] as const;
+const SOLID_FIELDS = ["shape", "x", "y", "z", "side", "width", "depth", "height", "radius", "sides", "labels", "color", "style", "clean", "visible"] as const;
 
 /** The patch fields an item takes. A region takes f, g, their ids and inequality whatever its shape (see `patchItem`). */
 export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
@@ -403,11 +406,13 @@ export interface SurfaceInput {
   color?: string;
   /** How the pencil look shades it (default crosshatch). */
   style?: ShadingStyle;
+  /** How the clean look draws it (default shaded). */
+  clean?: CleanStyle;
 }
 
 /** A new surface z = f(x, y) of a 3D scene. */
 export function newSurface(scene: Scene, input: SurfaceInput = {}): SurfaceItem {
-  return { id: input.id ?? nextItemId(scene, "s"), kind: "surface", expr: input.expr ?? "", color: input.color ?? nextColor(scene), style: input.style ?? "crosshatch", visible: true };
+  return { id: input.id ?? nextItemId(scene, "s"), kind: "surface", expr: input.expr ?? "", color: input.color ?? nextColor(scene), style: input.style ?? "crosshatch", ...(input.clean === undefined ? {} : { clean: input.clean }), visible: true };
 }
 
 export interface SolidInput {
@@ -426,6 +431,8 @@ export interface SolidInput {
   labels?: boolean;
   color?: string;
   style?: ShadingStyle;
+  /** How the clean look draws it (default shaded). */
+  clean?: CleanStyle;
 }
 
 /** A new solid of a 3D scene; only the sizes that were given are stored. */
@@ -442,6 +449,7 @@ export function newSolid(scene: Scene, input: SolidInput): SolidItem {
     labels: input.labels ?? true,
     color: input.color ?? nextColor(scene),
     style: input.style ?? "crosshatch",
+    ...(input.clean === undefined ? {} : { clean: input.clean }),
     visible: true,
   };
 }
@@ -459,6 +467,8 @@ export interface RevolutionInput {
   id?: string;
   color?: string;
   style?: ShadingStyle;
+  /** How the clean look draws it (default shaded). */
+  clean?: CleanStyle;
 }
 
 /** A new solid of revolution of a 3D scene. */
@@ -473,6 +483,7 @@ export function newRevolution(scene: Scene, input: RevolutionInput = {}): Revolu
     curve: input.curve ?? true,
     color: input.color ?? nextColor(scene),
     style: input.style ?? "crosshatch",
+    ...(input.clean === undefined ? {} : { clean: input.clean }),
     visible: true,
   };
 }

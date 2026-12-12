@@ -69,6 +69,15 @@ describe("surface list", () => {
     expect(container.querySelector<HTMLElement>(".fn-error")!.hidden).toBe(true);
   });
 
+  it("sets the style of the clean look", () => {
+    chooseAdd(container, "surface");
+    const style = container.querySelector<HTMLSelectElement>('[aria-label="Style of surface 1"]')!;
+    expect(style.value).toBe("shaded");
+    style.value = "wireframe";
+    style.dispatchEvent(new Event("change"));
+    expect(store.scene.items).toMatchObject([{ kind: "surface", clean: "wireframe" }]);
+  });
+
   it("lists only surfaces", () => {
     const r = parseScene({ dimension: "3d", items: [{ id: "a", kind: "parameter", name: "a" }, { id: "s1", kind: "surface", expr: "a*x" }] });
     if (r.ok) store.set(r.scene);

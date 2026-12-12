@@ -61,6 +61,8 @@ export {
   RegionItemSchema,
   SceneSchema,
   ShadingStyleSchema,
+  CLEAN_STYLES,
+  CleanStyleSchema,
   TangentItemSchema,
   ViewSchema,
   createScene,
@@ -85,6 +87,7 @@ export {
   type Scene,
   type SceneInput,
   type ShadingStyle,
+  type CleanStyle,
   type TangentItem,
   type View,
 } from "./scene.js";

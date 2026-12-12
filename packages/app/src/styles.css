@@ -925,3 +925,23 @@ select {
 .keypad-key:active {
   background: color-mix(in srgb, var(--accent) 12%, var(--paper));
 }
+
+/* How the clean look draws a surface or solid; the pencil look ignores it. */
+.clean-style {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.panel[data-look="pencil"] .clean-style {
+  display: none;
+}
+
+.clean-style select {
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #fff;
+  font: inherit;
+}

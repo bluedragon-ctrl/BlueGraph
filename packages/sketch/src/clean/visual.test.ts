@@ -31,6 +31,23 @@ const EXAMPLE_ITEMS: SceneInput["items"] = [
 ];
 
 const CASES: Case[] = [
+  // The clean styles of 3D things: smooth, wire frame, see-through and coloured by height.
+  {
+    name: "3d-styles",
+    width: 480,
+    height: 400,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -5, xMax: 5, yMin: -5, yMax: 5, zMin: -5, zMax: 5 },
+      items: [
+        { id: "waves", kind: "surface", expr: "sin(x) * cos(y) - 3", clean: "height" },
+        { id: "glass", kind: "solid", shape: "cube", x: -2.4, y: -2.4, side: 2.4, color: "#1f5fbf", clean: "transparent" },
+        { id: "wire", kind: "solid", shape: "sphere", x: 2.4, y: -2.4, z: 1, radius: 1.6, color: "#c0392b", clean: "wireframe" },
+        { id: "smooth", kind: "solid", shape: "pyramid", x: -2.4, y: 2.4, side: 2.4, height: 3.5, color: "#7d3c98", clean: "smooth" },
+        { id: "tall", kind: "solid", shape: "cylinder", x: 2.4, y: 2.4, radius: 1.1, height: 4, clean: "height" },
+      ],
+    },
+  },
   // The app's example scene, one unit equally long on both axes.
   { name: "example", width: 400, height: 280, scene: { items: EXAMPLE_ITEMS } },
   // A high-density screen: lines snapped to device pixels, everything twice as large.

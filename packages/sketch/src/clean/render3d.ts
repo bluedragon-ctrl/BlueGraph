@@ -22,6 +22,7 @@ import {
   sceneParams,
   surfaceGeometry,
   type Box,
+  type CleanStyle,
   type Params,
   type Projected,
   type Projection,
@@ -31,6 +32,7 @@ import {
   type Vec3,
 } from "@bluegraph/core";
 import type { VectorContext2DLike } from "@bluegraph/pencil";
+import { heightBands, heightColor } from "./finish.js";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
 import type { CleanRenderResult, CleanTheme, ItemError } from "./render.js";
@@ -162,13 +164,26 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
       continue;
     }
     const rgb = parseColor(item.color);
-    for (const corners of geometry.patches) patches.push(shadePatch(p, light, corners, rgb));
+    const finish = item.clean ?? "shaded";
+    let height: ((z: number) => [number, number, number]) | undefined;
+    if (finish === "height") {
+      const [min, max] = heightRange(geometry.patches.flat());
+      height = (z) => heightColor(max > min ? (z - min) / (max - min) : 0.5);
+    }
+    for (const corners of geometry.patches) {
+      const colour = height ? height(corners.reduce((sum, c) => sum + c[2], 0) / corners.length) : rgb;
+      patches.push({ ...shadePatch(p, light, corners, colour), finish });
+    }
   }
   errors.push(...bodyErrors(scene), ...sectionErrors(scene));
   const solids = viewSolids(scene, p, light, box.labels);
   const sections = viewSections(scene, box, solids, { width, height });
   // What hides the curves of slices: the surfaces and the fronts of the solids.
-  const scenery: Body = { faces: [...patches.map((patch) => patch.points), ...solids.flatMap((solid) => solid.body.faces)], cell: 2 };
+  // Wire frames and see-through things hide nothing.
+  const scenery: Body = {
+    faces: [...patches.filter((patch) => !seeThrough(patch.finish)).map((patch) => patch.points), ...solids.filter((solid) => !seeThrough(finishOf(solid))).flatMap((solid) => solid.body.faces)],
+    cell: 2,
+  };
   for (const section of sections) for (const plane of section.planes) patches.push(...planePatches(plane, parseColor(section.item.color)));
   drawBackToFront(ctx, patches, solids, sections);
   for (const section of sections) if (!section.host) drawSectionLines(ctx, section, scenery);
@@ -288,6 +303,32 @@ interface Patch {
   sides?: boolean[];
   /** A piece of a translucent cutting plane: filled with this opacity, no mesh lines. */
   alpha?: number;
+  /** The style it is drawn in; left out means shaded. */
+  finish?: CleanStyle;
+  /** Opacity of its lines (default 1). */
+  lineAlpha?: number;
+}
+
+/** Opacity of a see-through face, and of the lines on it. */
+const GLASS_ALPHA = 0.3;
+const GLASS_LINE_ALPHA = 0.5;
+/** Opacity of the lines of a wire frame on a round solid. */
+const WIRE_ALPHA = 0.45;
+
+const seeThrough = (finish: CleanStyle | undefined) => finish === "wireframe" || finish === "transparent";
+
+/** The clean style of a solid (the cone of a conic section has none). */
+const finishOf = (view: SolidView): CleanStyle => (view.item.kind === "section" ? "shaded" : (view.item.clean ?? "shaded"));
+
+/** The lowest and highest z of some points. */
+function heightRange(points: readonly Vec3[]): [number, number] {
+  let min = Infinity;
+  let max = -Infinity;
+  for (const [, , z] of points) {
+    if (z < min) min = z;
+    if (z > max) max = z;
+  }
+  return [min, max];
 }
 
 /** Light from the upper left, a little in front; patches facing it are brightest. */
@@ -371,16 +412,31 @@ function fillPatch(ctx: VectorContext2DLike, patch: Patch): void {
     ctx.globalAlpha = 1;
     return;
   }
-  ctx.fill();
-  const { sides } = patch;
-  if (!sides) {
-    ctx.strokeStyle = patch.mesh;
+  const { sides, finish } = patch;
+  if (finish !== "wireframe") {
+    if (finish === "transparent") ctx.globalAlpha = GLASS_ALPHA;
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  // No lines on a smooth patch: its outline in its own colour only hides the seams.
+  if (finish === "smooth") {
+    ctx.strokeStyle = patch.fill;
     ctx.stroke();
     return;
   }
+  const lineAlpha = finish === "transparent" ? GLASS_LINE_ALPHA : (patch.lineAlpha ?? 1);
+  if (!sides) {
+    ctx.globalAlpha = lineAlpha;
+    ctx.strokeStyle = patch.mesh;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    return;
+  }
   // A piece of a split patch: its inner sides in its own colour (that hides the seams), the patch's outline in the mesh colour.
-  ctx.strokeStyle = patch.fill;
-  ctx.stroke();
+  if (!seeThrough(finish)) {
+    ctx.strokeStyle = patch.fill;
+    ctx.stroke();
+  }
   ctx.beginPath();
   sides.forEach((own, k) => {
     if (!own) return;
@@ -389,8 +445,10 @@ function fillPatch(ctx: VectorContext2DLike, patch: Patch): void {
     ctx.moveTo(a[0], a[1]);
     ctx.lineTo(b[0], b[1]);
   });
+  ctx.globalAlpha = lineAlpha;
   ctx.strokeStyle = patch.mesh;
   ctx.stroke();
+  ctx.globalAlpha = 1;
 }
 
 /** How often a patch that runs into a solid is split (each time into one piece per corner). */
@@ -471,29 +529,53 @@ function splitPatch(patch: Patch): Patch[] {
       mesh: patch.mesh,
       sides: [own[k]!, false, false, own[(k + n - 1) % n]!],
       ...(patch.alpha !== undefined ? { alpha: patch.alpha } : {}),
+      ...(patch.finish !== undefined ? { finish: patch.finish } : {}),
     };
   });
 }
 
-/** The faces of a solid that turn towards the viewer, lit like surfaces; back to front where the solid is not convex (a convex solid's front faces do not cover each other). */
+/**
+ * The faces of a solid, lit like surfaces: those that turn towards the viewer
+ * (all of them when it is see-through), back to front where they can cover
+ * each other (a convex solid's front faces do not).
+ */
 function solidPatches(view: SolidView): Patch[] {
+  const finish = finishOf(view);
+  if (finish === "wireframe") return wirePatches(view);
   const rgb = parseColor(view.color);
+  const all = finish === "transparent";
+  const [min, max] = finish === "height" ? heightRange(view.mesh.vertices) : [0, 0];
   const patches = view.faces
-    .filter((face) => face.facing > 0)
-    .map((face) => {
+    .filter((face) => all || face.facing > 0)
+    .flatMap((face) => {
       const tone = face.darkness.reduce((a, b) => a + b, 0) / face.darkness.length;
       const k = 1 - 0.5 * tone;
-      const fill = css(rgb.map((v) => v * k + (255 - v * k) * 0.35 * (1 - tone)) as [number, number, number]);
-      const depth = view.convex ? view.depth : face.points.reduce((sum, q) => sum + q[2], 0) / face.points.length;
-      return { points: face.points, depth, fill, mesh: fill };
+      const lit = (colour: [number, number, number]) => css(colour.map((v) => v * k + (255 - v * k) * 0.35 * (1 - tone)) as [number, number, number]);
+      const depth = view.convex && !all ? view.depth : face.points.reduce((sum, q) => sum + q[2], 0) / face.points.length;
+      const pieces =
+        finish === "height"
+          ? heightBands(face.corners.map((v, i) => [face.points[i]!, view.mesh.vertices[v]![2]] as const), min, max).map(({ points, t }) => ({ points, fill: lit(heightColor(t)) }))
+          : [{ points: face.points, fill: lit(rgb) }];
+      // A see-through face has no seam lines: they would be darker than the face.
+      return pieces.map(({ points, fill }): Patch => ({ points, depth, fill, mesh: fill, ...(all ? { alpha: GLASS_ALPHA } : {}) }));
     });
-  if (!view.convex) patches.sort((a, b) => a.depth - b.depth);
+  if (!view.convex || all) patches.sort((a, b) => a.depth - b.depth);
   return patches;
+}
+
+/** The lines over a round solid drawn as a wire frame; a solid with flat faces is its edges alone. */
+function wirePatches(view: SolidView): Patch[] {
+  const { item } = view;
+  if (item.kind === "solid" && item.shape !== "sphere" && item.shape !== "cylinder" && item.shape !== "cone") return [];
+  const ink = css(parseColor(view.color));
+  return view.faces.map((face) => ({ points: face.points, depth: view.depth, fill: ink, mesh: ink, finish: "wireframe" as const, lineAlpha: WIRE_ALPHA }));
 }
 
 /** Edges and rims of a solid (hidden ones dashed) and the outlines of round ones, in a darker shade of its colour. */
 function drawSolidLines(ctx: VectorContext2DLike, view: SolidView): void {
-  const rgb = parseColor(view.color).map((v) => v * 0.55) as [number, number, number];
+  const finish = finishOf(view);
+  // Coloured by height, its own colour means nothing: the edges are graphite.
+  const rgb = finish === "height" ? ([70, 74, 82] as [number, number, number]) : (parseColor(view.color).map((v) => v * 0.55) as [number, number, number]);
   ctx.strokeStyle = css(rgb);
   ctx.lineWidth = 1.3;
   ctx.beginPath();
@@ -503,8 +585,9 @@ function drawSolidLines(ctx: VectorContext2DLike, view: SolidView): void {
   ctx.globalAlpha = 0.7;
   ctx.lineWidth = 1;
   ctx.beginPath();
+  // A smooth solid shows no hidden edges.
   for (const run of view.runs) {
-    if (run.visible) continue;
+    if (run.visible || finish === "smooth") continue;
     for (const dash of dashPolyline(run.points)) polyline(ctx, dash);
   }
   ctx.stroke();

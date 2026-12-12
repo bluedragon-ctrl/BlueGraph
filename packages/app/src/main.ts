@@ -63,9 +63,15 @@ store.subscribe((scene, previous) => {
   if (scene.dimension !== previous.dimension) showGroups();
 });
 
+// The style menus of 3D items are for the clean look only.
+panel.dataset.look = graph.look;
+
 mountLookControls(panel, store, {
   look: graph.look,
-  onLookChange: (look) => graph.setLook(look),
+  onLookChange: (look) => {
+    graph.setLook(look);
+    panel.dataset.look = look;
+  },
   onReplay: () => graph.replay(),
   onExport: async () => {
     const png = await graph.exportPng();

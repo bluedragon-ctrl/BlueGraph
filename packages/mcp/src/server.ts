@@ -5,7 +5,7 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, extname, resolve } from "node:path";
-import { EXPRESSION_FUNCTIONS, SOLID_SHAPES, sceneParams } from "@bluegraph/core";
+import { CLEAN_STYLES, EXPRESSION_FUNCTIONS, SOLID_SHAPES, sceneParams } from "@bluegraph/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
@@ -91,6 +91,11 @@ const ShadingFields = {
   tone: z.number().min(0).max(1).optional().describe("How dark: 0 = light, 1 = dark (default 0.5)."),
   angle: z.number().optional().describe("Direction of the hatch lines in degrees counter-clockwise from the x-axis (default 45)."),
 };
+
+const CleanField = z
+  .enum(CLEAN_STYLES)
+  .optional()
+  .describe('How the clean look draws it: shaded (default), smooth (no lines on it), wireframe, transparent (see-through) or height (colour by z). The pencil look ignores it.');
 
 const RenderFields = {
   look: z.enum(["pencil", "clean"]).optional().describe("pencil (default): how the student sees it at rest; clean: the fast vector drawing. 3D graphs have the pencil look too: contour lines and shaded tone (hatching, cross-hatching or smudge, see add_surface)."),
@@ -251,6 +256,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         id: z.string().min(1).optional().describe("A name for the item (default s1, s2, ...)."),
         color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
         style: ShadingFields.style.describe("How the pencil look shades the surface: one layer of lines, crossing layers where it is darker, or a soft smudged tone (default crosshatch)."),
+        clean: CleanField,
       },
     },
     async (args) => edited(session, session.addSurface(args)),
@@ -282,6 +288,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         id: z.string().min(1).optional().describe("A name for the item (default b1, b2, ...)."),
         color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
         style: ShadingFields.style.describe("How the pencil look shades it: one layer of lines, crossing layers where it is darker, or a soft smudged tone (default crosshatch)."),
+        clean: CleanField,
       },
     },
     async (args) => edited(session, session.addSolid(args)),
@@ -306,6 +313,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         id: z.string().min(1).optional().describe("A name for the item (default v1, v2, ...)."),
         color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
         style: ShadingFields.style.describe("How the pencil look shades it: one layer of lines, crossing layers where it is darker, or a soft smudged tone (default crosshatch)."),
+        clean: CleanField,
       },
     },
     async (args) => edited(session, session.addRevolution(args)),
@@ -447,8 +455,8 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         "Giving a between-region an inequality (or an inequality region f) changes its kind. " +
         "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
         "labels x, y, text, color, visible; tangents fId, f, at, color, visible; implicit curves equation, color, visible; " +
-        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, visible; solids shape, x, y, z, side, width, depth, height, radius, sides, labels, color, style, visible; " +
-        "solids of revolution expr, from, to, axis, curve, color, style, visible; " +
+        "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, clean, visible; solids shape, x, y, z, side, width, depth, height, radius, sides, labels, color, style, clean, visible; " +
+        "solids of revolution expr, from, to, axis, curve, color, style, clean, visible; " +
         "sections: cuts of, equation, points (giving one drops the other), color, style, visible; slices of, axis, at, plane, color, style, visible; " +
         "conic sections x, y, z, height, radius, tilt, distance, plane, inset, color, style, visible.",
       inputSchema: {
@@ -495,6 +503,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         color: z.string().optional().describe("Pencil colour as #rrggbb."),
         visible: z.boolean().optional().describe("Show or hide the item."),
         style: ShadingFields.style,
+        clean: CleanField,
         tone: ShadingFields.tone,
         angle: ShadingFields.angle,
         domain: DomainInput.nullable().optional(),

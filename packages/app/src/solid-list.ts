@@ -5,6 +5,7 @@
  * decimal point or comma), checked as they are typed.
  */
 import { SOLID_SHAPES, newSolid, solidSpec, type Item, type ItemPatch, type Scene, type SolidItem, type SolidShape } from "@bluegraph/core";
+import { cleanStyleField } from "./clean-style.js";
 import { blurOnEnter, el, mountItemList } from "./item-list.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
@@ -104,8 +105,9 @@ function solidBody(doc: Document, edit: (patch: ItemPatch) => void) {
   placeRow.append(labelsBox);
 
   const main = el(doc, "div", "fn-main an-main");
-  main.append(shape, sizeRow, placeRow);
-  return { main, focus: shape, shape, sizes, place, labels };
+  const style = cleanStyleField(doc, (clean) => edit({ clean }));
+  main.append(shape, sizeRow, placeRow, style.box);
+  return { main, focus: shape, shape, sizes, place, labels, style };
 }
 
 export function show(input: HTMLInputElement, value: number, span: number): void {
@@ -126,6 +128,8 @@ export function mountSolidList(container: HTMLElement, store: SceneStore): () =>
     build: (doc, _id, edit) => solidBody(doc, edit),
     update(body, item, n) {
       body.shape.value = item.shape;
+      body.style.select.value = item.clean ?? "shaded";
+      body.style.select.setAttribute("aria-label", `Solid ${n}: style`);
       body.shape.setAttribute("aria-label", `Solid ${n}: shape`);
       const spec = solidSpec(item);
       const used = SIZE_FIELDS[item.shape];
