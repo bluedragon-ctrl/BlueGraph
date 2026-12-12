@@ -1,5 +1,5 @@
 import { createScene } from "@bluegraph/core";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createJobQueue, type PencilJob, type PencilPurpose, type PencilRequest } from "./pencil-jobs.js";
 
 const request = (id: number, purpose: PencilPurpose = "view"): PencilRequest => ({ id, purpose, scene: createScene(), width: 10, height: 10, pixelRatio: 1 });
@@ -20,9 +20,13 @@ function recorder(batches = 3) {
   return { log, run };
 }
 
-const settle = () => new Promise((r) => setTimeout(r, 50));
+/** Runs the recorder's timers until the queue is idle. Fake ones: a real setTimeout(0) takes about 15 ms on Windows. */
+const settle = () => vi.runAllTimersAsync();
 
 describe("pencil job queue", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
   it("runs jobs one at a time, in order", async () => {
     const { log, run } = recorder();
     const queue = createJobQueue(run);
