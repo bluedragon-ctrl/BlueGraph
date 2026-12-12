@@ -44,8 +44,11 @@ export interface GraphHandle {
   fitView(view: View): void;
   readonly look: Look;
   setLook(look: Look): void;
-  /** Paints the pencil picture again, stroke by stroke, as if it were being drawn (pencil look only). */
-  replay(): void;
+  /**
+   * Paints the pencil picture again, stroke by stroke, as if it were being drawn
+   * (pencil look only), taking about `drawMs` (0 = as fast as it paints).
+   */
+  replay(drawMs?: number): void;
   /** The graph as a PNG in the current look, at twice the screen size; null if it has no size yet. */
   exportPng(): Promise<Blob | null>;
   destroy(): void;
@@ -138,7 +141,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     );
   }
 
-  function replay(): void {
+  function replay(drawMs = 0): void {
     if (!pencil || !pencilWanted()) return;
     idle.cancel();
     version++;
@@ -154,7 +157,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
       bitmap.close();
       overlay.classList.add("is-shown", "is-replaying");
     };
-    pencil.render(store.scene, size, "draw", show).then(
+    pencil.render(store.scene, size, "draw", show, drawMs).then(
       (result) => {
         const bitmap = result?.bitmap;
         if (!bitmap) return;
