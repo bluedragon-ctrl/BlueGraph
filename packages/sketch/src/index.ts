@@ -42,5 +42,6 @@ export {
 } from "./pencil/sketch.js";
 export { maskToPolygons, polygonBounds, polygonCoverage, type PixelRect } from "./pencil/mask.js";
 export { drawPaper, pencilSteps, renderPencil, type PencilRenderOptions } from "./pencil/render.js";
+export { paintLite, renderLite, type LiteContext2DLike, type LitePaintOptions, type LiteRenderOptions } from "./pencil/lite.js";
 export { handCurve, handLine, rulerLine, resample, simplify, wobble } from "./pencil/hand.js";
 export { createRng, hashString, mixSeed, noise1D, type Rng } from "./pencil/random.js";

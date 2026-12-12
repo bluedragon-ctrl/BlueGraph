@@ -16,7 +16,7 @@ same PR.
 - Claude never draws strokes: MCP tools work in maths coordinates.
 - Rendering is deterministic: all randomness (wobble, hatching, pencil grain) is seeded from the scene and the item id.
 - `packages/pencil` is a copy of Vanbot's `packages/paint` (see its `ORIGIN.md`). Changes to it are allowed; note larger ones in `ORIGIN.md`.
-- Keep the clean renderer fast enough for every pointer move. The pencil renderer runs in a Web Worker and only after interaction stops.
+- Keep the clean renderer and the lite pencil painter (`sketchScene` + `paintLite`) fast enough for every pointer move. The pencil renderer runs in a Web Worker and only after interaction stops.
 
 ## Testing
 

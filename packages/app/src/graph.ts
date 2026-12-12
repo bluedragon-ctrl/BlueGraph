@@ -10,14 +10,17 @@
  * The canvas shows exactly `scene.view`. When it first gets a size the view is
  * widened so both axes have the same scale; later size changes keep the scale.
  *
- * Two looks: "clean" shows only the fast vector drawing. "pencil" shows it
- * too while the scene changes (dragging, zooming, typing), and once things are
- * quiet for a moment asks the pencil worker for the pencil picture, which then
- * fades in over the clean one. Any change hides it again at once. 3D graphs
- * work the same way: the clean box turns while the student drags, the pencil
- * picture comes when they let go.
+ * Two looks: "clean" shows only the fast vector drawing. "pencil" shows the
+ * lite pencil drawing while the scene changes (dragging, zooming, typing): the
+ * same strokes as the pencil picture, painted as plain paths, fast enough for
+ * every frame. Once things are quiet for a moment it asks the pencil worker
+ * for the full pencil picture, which then fades in over the lite one. Any
+ * change hides it again at once. 3D graphs work the same way: the box turns
+ * in lite pencil while the student drags, the full picture comes when they let
+ * go.
  */
-import { renderClean } from "@bluegraph/sketch";
+import type { CanvasFactory } from "@bluegraph/pencil";
+import { renderClean, renderLite } from "@bluegraph/sketch";
 import { IdleTimer } from "./idle-timer.js";
 import type { PencilClient } from "./pencil-client.js";
 import { equalAspectView, zoomCamera, type Camera, type View } from "@bluegraph/core";
@@ -66,6 +69,13 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   overlay.setAttribute("aria-hidden", "true");
   container.append(canvas, overlay);
   const ctx = canvas.getContext("2d")!;
+  /** Makes the lite painter's grain tile (it keeps one per factory, so this one lives as long as the graph). */
+  const factory = ((w: number, h: number) => {
+    const c = doc.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    return c;
+  }) as unknown as CanvasFactory;
 
   const pencil = options.pencil ?? null;
   let look: Look = options.look ?? "pencil";
@@ -170,7 +180,8 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
       canvas.width = w;
       canvas.height = h;
     }
-    renderClean(ctx, store.scene, { width, height, pixelRatio });
+    if (look === "pencil") renderLite(ctx, store.scene, { width, height, pixelRatio, factory });
+    else renderClean(ctx, store.scene, { width, height, pixelRatio });
   }
 
   function schedule(): void {
