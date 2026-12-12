@@ -85,6 +85,26 @@ select {
   cursor: grabbing;
 }
 
+/* The x and y under the mouse, moved beside it from graph.ts. */
+.graph-coords {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.graph-coords[hidden] {
+  display: none;
+}
+
 .app-title {
   margin: 0;
   font-size: 20px;
@@ -580,6 +600,29 @@ select {
 }
 
 
+/* --- the "Teaching graphs" menu and what to try in the one loaded --- */
+
+.examples {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.examples-select {
+  width: 100%;
+}
+
+.examples-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.examples-note[hidden] {
+  display: none;
+}
+
 /* --- 2D / 3D: the switch, and the sections of one dimension --- */
 
 /* Its overflow is hidden (rounded corners), so it would shrink to nothing in the scrolling panel. */
@@ -1023,4 +1066,11 @@ select {
   border-radius: 6px;
   background: #fff;
   font: inherit;
+}
+
+/* A conic's tilt and distance: expression fields, one to a row. */
+.cs-numbers {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }

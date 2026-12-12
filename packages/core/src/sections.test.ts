@@ -7,6 +7,8 @@ import {
   conicPlaneTilt,
   conicTilt,
   conicType,
+  resolveConic,
+  type ResolvedConic,
   cutGeometry,
   cutTargetMesh,
   planeEquation,
@@ -28,8 +30,8 @@ function cube(side = 2): SolidItem {
   return newSolid(createScene("3d"), { shape: "cube", side, id: "b1" });
 }
 
-function conic(fields: Partial<ConicSection> = {}): ConicSection {
-  return { ...(newSection(createScene("3d"), { shape: "conic" }) as ConicSection), ...fields };
+function conic(fields: Partial<ResolvedConic> = {}): ResolvedConic {
+  return { ...(newSection(createScene("3d"), { shape: "conic" }) as ResolvedConic), ...fields };
 }
 
 describe("planes", () => {
@@ -280,10 +282,10 @@ describe("conic sections", () => {
   it("keeps the chosen curve when the cone changes", () => {
     for (const curve of ["ellipse", "parabola", "hyperbola"] as const) {
       const item = conic({ tilt: conicTilt(conic(), curve) });
-      const wider = patchItem(item, { radius: 3 }) as ConicSection;
+      const wider = patchItem(item, { radius: 3 }) as ResolvedConic;
       expect(conicType(wider)).toBe(curve);
       expect(wider.tilt).toBe(conicTilt(wider, curve));
-      const taller = patchItem(item, { height: 6, radius: 1 }) as ConicSection;
+      const taller = patchItem(item, { height: 6, radius: 1 }) as ResolvedConic;
       expect(conicType(taller)).toBe(curve);
     }
     // A tilt set by hand stays, and so does one given with the new size.
@@ -325,5 +327,26 @@ describe("conic sections", () => {
     const halves = g.curves.map((line) => Math.sign(line[Math.floor(line.length / 2)]![2]));
     expect(new Set(halves)).toEqual(new Set([1, -1]));
     expect(g.regions).toHaveLength(2);
+  });
+});
+
+describe("a conic with parameters", () => {
+  const item = (fields: Partial<ConicSection>): ConicSection => ({ ...(conic() as ConicSection), ...fields });
+
+  it("works out its tilt and distance", () => {
+    expect(resolveConic(item({ tilt: "2a", distance: "a/10" }), { a: 20 })).toMatchObject({ ok: true, conic: { tilt: 40, distance: 2 } });
+  });
+
+  it("reports a tilt outside 0 to 90 and an unknown name", () => {
+    expect(resolveConic(item({ tilt: "a" }), { a: 100 })).toMatchObject({ ok: false, errors: [{ field: "tilt", source: "a" }] });
+    expect(resolveConic(item({ distance: "k" }))).toMatchObject({ ok: false, errors: [{ field: "distance" }] });
+  });
+
+  it("keeps plain numbers as numbers and expressions as text", () => {
+    expect(patchItem(item({}), { tilt: "40", distance: "a" })).toMatchObject({ tilt: 40, distance: "a" });
+    // Still being typed, or out of range: the text stays.
+    expect(patchItem(item({}), { tilt: "63.", distance: "-" })).toMatchObject({ tilt: "63.", distance: "-" });
+    expect(patchItem(item({}), { tilt: "120" })).toMatchObject({ tilt: "120" });
+    expect((patchItem(item({ tilt: "a" }), { radius: 3 }) as ConicSection).tilt).toBe("a");
   });
 });

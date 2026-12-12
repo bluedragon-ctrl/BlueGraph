@@ -95,13 +95,18 @@ describe("conic section list", () => {
     expect(container.querySelector(".rv-volume")!.textContent).toBe("ellipse");
     change(container.querySelector<HTMLSelectElement>('[aria-label="Conic section 1: curve"]')!, "hyperbola");
     expect(container.querySelector(".rv-volume")!.textContent).toBe("hyperbola");
-    change(container.querySelector<HTMLInputElement>('[aria-label="Conic section 1: tilt"]')!, "0");
+    type(container.querySelector<HTMLInputElement>('[aria-label="Conic section 1: tilt"]')!, "0");
     expect((store.scene.items[0] as ConicSection).tilt).toBe(0);
     expect(container.querySelector(".rv-volume")!.textContent).toBe("circle");
     expect(container.querySelector<HTMLSelectElement>('[aria-label="Conic section 1: curve"]')!.value).toBe("circle");
     const tilt = container.querySelector<HTMLInputElement>('[aria-label="Conic section 1: tilt"]')!;
-    change(tilt, "120");
+    // Out of range: the entry is kept and marked, like any expression with a mistake.
+    type(tilt, "120");
     expect(tilt.getAttribute("aria-invalid")).toBe("true");
-    expect((store.scene.items[0] as ConicSection).tilt).toBe(0);
+    expect((store.scene.items[0] as ConicSection).tilt).toBe("120");
+    type(tilt, "2*20");
+    expect(tilt.getAttribute("aria-invalid")).toBe("false");
+    expect(container.querySelector(".rv-volume")!.textContent).toBe("ellipse");
+    expect(container.querySelector<HTMLSelectElement>('[aria-label="Conic section 1: curve"]')!.value).toBe("");
   });
 });

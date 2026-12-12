@@ -57,7 +57,7 @@ The solid stays whole and looks like glass: the section shows through it, its ou
 Type "slice" slices a surface (of = its id) by planes x = c or y = c (traces, curves on the surface) or z = c (contour lines); at lists the values ("-2, 0, 2").
 Type "conic" draws a double cone (apex at x, y, z; height and radius of each half) cut by a plane tilted tilt degrees from the horizontal, distance from the apex
 (positive: above the apex, falling towards +x); curve "circle", "ellipse", "parabola" or "hyperbola" chooses the tilt for you. The curve is also drawn in 2D in a small
-figure beside the picture with its name. A circle needs tilt 0, an ellipse less tilt than the cone's side, a parabola exactly as steep, a hyperbola steeper (it cuts both halves).
+figure beside the picture with its name. tilt and distance may use parameters (add_parameter first), so a slider moves the plane. A circle needs tilt 0, an ellipse less tilt than the cone's side, a parabola exactly as steep, a hyperbola steeper (it cuts both halves).
 A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces, solids, solids of revolution and sections to 3D ones.
 
 Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
@@ -344,8 +344,8 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         z: z.number().optional().describe("conic: apex z (default 0)."),
         height: z.number().positive().optional().describe("conic: height of each half of the cone (default 4)."),
         radius: z.number().positive().optional().describe("conic: radius at the end of each half (default 2)."),
-        tilt: z.number().min(0).max(90).optional().describe("conic: the plane's tilt in degrees from the horizontal (default 0, a circle)."),
-        distance: z.number().optional().describe("conic: distance of the plane from the apex (default 1.5; 0 gives a point, a line or two lines)."),
+        tilt: z.union([z.number().min(0).max(90), z.string()]).optional().describe("conic: the plane's tilt in degrees from the horizontal (default 0, a circle), a number or an expression in the parameters such as a."),
+        distance: z.union([z.number(), z.string()]).optional().describe("conic: distance of the plane from the apex (default 1.5; 0 gives a point, a line or two lines), a number or an expression."),
         curve: z.enum(["circle", "ellipse", "parabola", "hyperbola"]).optional().describe("conic: the curve to cut; chooses the tilt."),
         inset: z.boolean().optional().describe("conic: show the curve in 2D beside the picture (default true)."),
         id: z.string().min(1).optional().describe("A name for the item (default sec1, sec2, ...)."),
@@ -495,8 +495,8 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         axis: z.enum(["x", "y", "z"]).optional().describe("Solid of revolution: the axis it turns around (x or y). Slice: x, y or z = at."),
         of: z.string().optional().describe("Section: the id of the solid (cut) or surface (slice)."),
         points: z.array(z.tuple([z.number(), z.number(), z.number()])).length(3).optional().describe("Plane cut: three points of the plane (replaces equation)."),
-        tilt: z.number().min(0).max(90).optional().describe("Conic section: tilt of the plane in degrees."),
-        distance: z.number().optional().describe("Conic section: distance of the plane from the apex."),
+        tilt: z.union([z.number().min(0).max(90), z.string()]).optional().describe("Conic section: tilt of the plane in degrees; may use parameters."),
+        distance: z.union([z.number(), z.string()]).optional().describe("Conic section: distance of the plane from the apex; may use parameters."),
         plane: z.boolean().optional().describe("Slice, conic section: show the cutting plane."),
         inset: z.boolean().optional().describe("Conic section: show the curve in 2D beside the picture."),
         curve: z.boolean().optional().describe("Solid of revolution: show the generating curve and the axis."),

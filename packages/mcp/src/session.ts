@@ -32,6 +32,7 @@ import {
   coneHalfAngle,
   conicCurve,
   conicType,
+  resolveConic,
   cutGeometry,
   cutTargetMesh,
   planeEquation,
@@ -93,7 +94,7 @@ export interface ViewPatch {
   neatness?: number;
 }
 
-const LABELS = { expr: "expression", f: "f", g: "g", fId: "fId", gId: "gId", min: "domain min", max: "domain max", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax", from: "from", to: "to", of: "of", points: "points" } as const;
+const LABELS = { expr: "expression", f: "f", g: "g", fId: "fId", gId: "gId", min: "domain min", max: "domain max", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax", from: "from", to: "to", of: "of", points: "points", tilt: "tilt", distance: "distance" } as const;
 
 /** Problems with an item's expressions, one line each (empty when it compiles). `params` are the scene's parameters, `items` its items (a section must be of one of them). */
 export function itemProblems(item: Item, params: Params = {}, items: readonly Item[] = []): string[] {
@@ -156,13 +157,17 @@ function describeSection(item: SectionItem, params: Params, scene?: Pick<Scene, 
     return `${what} of ${item.of} at ${item.axis} = ${item.at}${item.plane ? ", with the cutting planes" : ""}`;
   }
   if (item.shape === "conic") {
-    const type = conicType(item);
-    const side = 90 - coneHalfAngle(item);
-    const compare = conicCurve(item) === "parabola" ? "as steep as" : item.tilt < side ? "less steep than" : "steeper than";
+    const resolved = resolveConic(item, params);
+    if (!resolved.ok) return `conic section with tilt ${item.tilt} and distance ${item.distance}, which cannot be worked out`;
+    const { conic } = resolved;
+    const type = conicType(conic);
+    const side = 90 - coneHalfAngle(conic);
+    const compare = conicCurve(conic) === "parabola" ? "as steep as" : conic.tilt < side ? "less steep than" : "steeper than";
+    const from = (value: number | string) => (typeof value === "string" ? ` (= ${value})` : "");
     return (
       `conic section: ${type === "two lines" ? "two lines" : `a${/^[aeiou]/.test(type) ? "n" : ""} ${type}`} ` +
       `(double cone with apex (${item.x}, ${item.y}, ${item.z}), height ${item.height} and radius ${item.radius} each way; ` +
-      `the plane is tilted ${n(item.tilt)}° from the horizontal, ${compare} the cone's side (${n(side)}°), ${n(item.distance)} from the apex)`
+      `the plane is tilted ${n(conic.tilt)}°${from(item.tilt)} from the horizontal, ${compare} the cone's side (${n(side)}°), ${n(conic.distance)}${from(item.distance)} from the apex)`
     );
   }
   const plane = item.points ? `the plane through ${item.points.map((p) => `(${p.join(", ")})`).join(", ")}` : `the plane ${item.equation}`;

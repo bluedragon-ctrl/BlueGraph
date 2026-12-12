@@ -6,6 +6,7 @@
  * - drag with the mouse or one finger: pan (3D: turn the box)
  * - mouse wheel or trackpad pinch: zoom around the pointer (3D: zoom the camera)
  * - two fingers: pinch to zoom, move to pan (3D: pinch to zoom)
+ * - mouse or pen over a 2D graph: its x and y are shown beside the pointer
  *
  * The canvas shows exactly `scene.view`. When it first gets a size the view is
  * widened so both axes have the same scale; later size changes keep the scale.
@@ -23,8 +24,8 @@ import type { CanvasFactory } from "@bluegraph/pencil";
 import { renderClean, renderLite } from "@bluegraph/sketch";
 import { IdleTimer } from "./idle-timer.js";
 import type { PencilClient } from "./pencil-client.js";
-import { equalAspectView, zoomCamera, type Camera, type View } from "@bluegraph/core";
-import { dragView, orbitDrag, pinchCamera, pinchView, resizeView, wheelZoomFactor, zoomViewAt, type Point } from "./gestures.js";
+import { createViewTransform, equalAspectView, zoomCamera, type Camera, type View } from "@bluegraph/core";
+import { dragView, formatPoint, orbitDrag, pinchCamera, pinchView, resizeView, wheelZoomFactor, zoomViewAt, type Point } from "./gestures.js";
 import { setCamera, setView } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 
@@ -70,7 +71,11 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   const overlay = doc.createElement("canvas");
   overlay.className = "graph-canvas graph-pencil";
   overlay.setAttribute("aria-hidden", "true");
-  container.append(canvas, overlay);
+  const coords = doc.createElement("div");
+  coords.className = "graph-coords";
+  coords.setAttribute("aria-hidden", "true");
+  coords.hidden = true;
+  container.append(canvas, overlay, coords);
   const ctx = canvas.getContext("2d")!;
   /** Makes the lite painter's grain tile (it keeps one per factory, so this one lives as long as the graph). */
   const factory = ((w: number, h: number) => {
@@ -105,6 +110,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   function changed(): void {
     version++;
     schedule();
+    showCoords();
     canvas.setAttribute("aria-label", label());
     if (pencilWanted()) {
       setPencilState("waiting");
@@ -238,6 +244,23 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
 
   const is3d = () => store.scene.dimension === "3d";
 
+  /** Where the mouse or pen is over the canvas; null when it is away (or for touch, which would hide it). */
+  let hover: Point | null = null;
+  /** Gap between the pointer and the coordinates, in px. */
+  const COORDS_OFFSET = 14;
+
+  /** Puts the x and y under the pointer beside it (2D only), above right unless that leaves the graph. */
+  function showCoords(): void {
+    coords.hidden = !hover || is3d() || width === 0 || height === 0;
+    if (coords.hidden) return;
+    const [px, py] = hover!;
+    coords.textContent = formatPoint(createViewTransform(store.scene.view, width, height), px, py);
+    const [w, h] = [coords.offsetWidth, coords.offsetHeight];
+    const x = px + COORDS_OFFSET + w > width ? px - COORDS_OFFSET - w : px + COORDS_OFFSET;
+    const y = py - COORDS_OFFSET - h < 0 ? py + COORDS_OFFSET : py - COORDS_OFFSET - h;
+    coords.style.transform = `translate(${x}px, ${y}px)`;
+  }
+
   // --- pointers (mouse, pen, touch) ---
   const pointers = new Map<number, Point>();
   const local = (e: PointerEvent | WheelEvent): Point => {
@@ -253,7 +276,18 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     idle.hold(true);
     e.preventDefault();
   });
+  const trackHover = (e: PointerEvent): void => {
+    const [x, y] = local(e);
+    // While dragging, the captured pointer can leave the canvas.
+    hover = e.pointerType !== "touch" && x >= 0 && y >= 0 && x <= width && y <= height ? [x, y] : null;
+    showCoords();
+  };
+  canvas.addEventListener("pointerleave", () => {
+    hover = null;
+    showCoords();
+  });
   canvas.addEventListener("pointermove", (e) => {
+    trackHover(e);
     const previous = pointers.get(e.pointerId);
     if (!previous) return;
     const current = local(e);
@@ -337,6 +371,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
       if (frame !== 0) win.cancelAnimationFrame(frame);
       canvas.remove();
       overlay.remove();
+      coords.remove();
     },
   };
 }

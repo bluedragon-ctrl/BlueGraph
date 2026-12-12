@@ -233,6 +233,8 @@ export {
   conicFrame,
   conicCurve,
   conicGeometry,
+  resolveConic,
+  type ResolvedConic,
   conicPlaneTilt,
   conicTilt,
   conicType,
