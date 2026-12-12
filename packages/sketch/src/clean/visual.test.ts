@@ -195,6 +195,47 @@ const CASES: Case[] = [
       items: [{ id: "bowl", kind: "revolution", expr: "x^2/2", from: "1", to: "3", axis: "y", color: "#2e8b57" }],
     },
   },
+  // A cube cut by a plane across its long diagonal: a regular hexagon, shaded through the cube as if it were glass, dashed on the faces at the back; a pyramid cut through three marked points.
+  {
+    name: "section-cut",
+    width: 400,
+    height: 320,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -2.5, xMax: 2.5, yMin: -2.5, yMax: 2.5, zMin: 0, zMax: 5 },
+      items: [
+        { id: "cube", kind: "solid", shape: "cube", x: 0, y: -1.2, side: 2, color: "#1f5fbf" },
+        { id: "hex", kind: "section", shape: "cut", of: "cube", equation: "x + y + z = -0.2", color: "#c0392b" },
+        { id: "pyr", kind: "solid", shape: "pyramid", x: 0, y: 1.3, side: 2.2, height: 3.5, color: "#2e8b57" },
+        { id: "tri", kind: "section", shape: "cut", of: "pyr", points: [[1.1, 0.2, 0], [-1.1, 2.4, 0], [0, 1.3, 3.5]], color: "#d35400" },
+      ],
+    },
+  },
+  // Slices of a saddle: the trace at x = 1 with its plane, contour lines at z = -2, 0, 2 without planes.
+  {
+    name: "section-slice",
+    width: 360,
+    height: 320,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -3, xMax: 3, yMin: -3, yMax: 3, zMin: -3, zMax: 3 },
+      items: [
+        { id: "saddle", kind: "surface", expr: "(x^2 - y^2)/2", color: "#1f5fbf" },
+        { id: "trace", kind: "section", shape: "slice", of: "saddle", axis: "x", at: "1.5", color: "#c0392b" },
+        { id: "levels", kind: "section", shape: "slice", of: "saddle", axis: "z", at: "-2, -1, 0, 1, 2", plane: false, color: "#2e8b57" },
+      ],
+    },
+  },
+  // A double cone cut by a tilted plane: an ellipse on the cone (dashed at the back), the plane translucent, the ellipse in 2D beside it.
+  {
+    name: "section-conic",
+    width: 480,
+    height: 400,
+    scene: {
+      dimension: "3d",
+      items: [{ id: "ellipse", kind: "section", shape: "conic", tilt: 35, distance: 2, color: "#c0392b" }],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {
@@ -216,6 +257,8 @@ describe("clean renderer visual regression", () => {
     expect(render(CASES.find((c) => c.name === "breaks-no-grid")!).errors).toEqual(["broken"]);
     expect(render(CASES.find((c) => c.name === "shading")!).errors).toEqual(["broken"]);
     expect(render(CASES.find((c) => c.name === "surface")!).errors).toEqual(["broken"]);
+    const missing = { ...CASES.find((c) => c.name === "section-cut")!, scene: { dimension: "3d" as const, items: [{ id: "lost", kind: "section" as const, shape: "cut" as const, of: "nothing", equation: "z = 1" }] } };
+    expect(render(missing).errors).toEqual(["lost"]);
   });
 
   for (const c of CASES) {

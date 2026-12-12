@@ -26,7 +26,14 @@ import {
   newPolar,
   newRegion,
   newRevolution,
+  newSection,
   newSolid,
+  coneHalfAngle,
+  conicType,
+  cutGeometry,
+  cutTargetMesh,
+  planeEquation,
+  polygonName,
   newSurface,
   newTangent,
   parseScene,
@@ -54,12 +61,14 @@ import {
   type RegionInput,
   type RevolutionInput,
   type Scene,
+  type SectionInput,
+  type SectionItem,
   type SolidInput,
   type SurfaceInput,
   type TangentInput,
 } from "@bluegraph/core";
 
-export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, RevolutionInput, SolidInput, SurfaceInput, TangentInput } from "@bluegraph/core";
+export type { FunctionInput, ImplicitInput, ItemPatch, LabelInput, ParameterInput, ParametricInput, PointInput, PolarInput, RegionInput, RevolutionInput, SectionInput, SolidInput, SurfaceInput, TangentInput } from "@bluegraph/core";
 
 /** The result of an edit: a one-line summary, or the problems that stopped it. */
 export type EditResult = { ok: true; message: string; id?: string } | { ok: false; errors: string[] };
@@ -82,12 +91,12 @@ export interface ViewPatch {
   neatness?: number;
 }
 
-const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax", from: "from", to: "to" } as const;
+const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax", from: "from", to: "to", of: "of", points: "points" } as const;
 
-/** Problems with an item's expressions, one line each (empty when it compiles). `params` are the scene's parameters. */
-export function itemProblems(item: Item, params: Params = {}): string[] {
+/** Problems with an item's expressions, one line each (empty when it compiles). `params` are the scene's parameters, `items` its items (a section must be of one of them). */
+export function itemProblems(item: Item, params: Params = {}, items: readonly Item[] = []): string[] {
   if (item.kind === "solid") return solidProblems(item);
-  return itemErrors(item, params).map(({ field, source, error }) => {
+  return itemErrors(item, params, items).map(({ field, source, error }) => {
     const unknown = /^Unknown name "(\w)"/.exec(error.message);
     const hint = unknown && !(unknown[1]! in params) ? " (add a parameter with that name first)" : "";
     return `${item.id}: ${LABELS[field]} "${source}": ${describeError(source, error)}${hint}`;
@@ -97,7 +106,7 @@ export function itemProblems(item: Item, params: Params = {}): string[] {
 /** Problems with the expressions of all visible items. */
 export function sceneProblems(scene: Scene): string[] {
   const params = sceneParams(scene);
-  return scene.items.filter((i) => i.kind === "parameter" || i.visible).flatMap((i) => itemProblems(i, params));
+  return scene.items.filter((i) => i.kind === "parameter" || i.visible).flatMap((i) => itemProblems(i, params, scene.items));
 }
 
 /** The error message, with the part of the text it points at. */
@@ -106,10 +115,11 @@ function describeError(source: string, error: ExpressionError): string {
   return part && part !== source.trim() ? `${error.message} (at "${part}")` : error.message;
 }
 
-/** A short description of an item, for tool results; `params` are the scene's parameters (a solid of revolution tells its volume). */
-export function describeItem(item: Item, params: Params = {}): string {
+/** A short description of an item, for tool results; `params` are the scene's parameters (a solid of revolution tells its volume), `scene` the rest of the scene (a plane cut tells its section). */
+export function describeItem(item: Item, params: Params = {}, scene?: Pick<Scene, "items" | "box">): string {
   if (item.kind === "parameter") return `${item.id}: parameter ${item.name} = ${item.value} (from ${item.min} to ${item.max}, step ${item.step})`;
   const hidden = item.visible ? "" : ", hidden";
+  if (item.kind === "section") return `${item.id}: ${describeSection(item, params, scene)} (${item.color}${hidden})`;
   if (item.kind === "surface") return `${item.id}: surface z = ${item.expr} (${item.color}${hidden})`;
   if (item.kind === "solid") return `${item.id}: ${item.shape} at (${item.x}, ${item.y}, ${item.z}) (${item.color}${hidden})`;
   if (item.kind === "revolution") {
@@ -127,6 +137,35 @@ export function describeItem(item: Item, params: Params = {}): string {
   if (item.kind === "function") return `${item.id}: y = ${item.expr} (${item.color}${domain}${hidden})`;
   const what = item.shape === "between" ? `between y = ${item.f} and y = ${item.g}` : item.inequality;
   return `${item.id}: region ${what} (${item.style}, tone ${item.tone}, ${item.color}${domain}${hidden})`;
+}
+
+/** What a section shows: the plane cut's polygon and area, where a surface is sliced, which curve a cone gives and why. */
+function describeSection(item: SectionItem, params: Params, scene?: Pick<Scene, "items" | "box">): string {
+  const n = (v: number) => formatValue(v);
+  if (item.shape === "slice") {
+    const what = item.axis === "z" ? "contour lines" : "traces";
+    return `${what} of ${item.of} at ${item.axis} = ${item.at}${item.plane ? ", with the cutting planes" : ""}`;
+  }
+  if (item.shape === "conic") {
+    const type = conicType(item);
+    const side = 90 - coneHalfAngle(item);
+    const compare = Math.abs(item.tilt - side) < 1e-6 ? "as steep as" : item.tilt < side ? "less steep than" : "steeper than";
+    return (
+      `conic section: ${type === "two lines" ? "two lines" : `a${/^[aeiou]/.test(type) ? "n" : ""} ${type}`} ` +
+      `(double cone with apex (${item.x}, ${item.y}, ${item.z}), height ${item.height} and radius ${item.radius} each way; ` +
+      `the plane is tilted ${n(item.tilt)}° from the horizontal, ${compare} the cone's side (${n(side)}°), ${n(item.distance)} from the apex)`
+    );
+  }
+  const plane = item.points ? `the plane through ${item.points.map((p) => `(${p.join(", ")})`).join(", ")}` : `the plane ${item.equation}`;
+  const target = scene?.items.find((i) => i.id === item.of);
+  if (!scene || !target || (target.kind !== "solid" && target.kind !== "revolution")) return `plane cut of ${item.of} by ${plane}`;
+  const mesh = cutTargetMesh(target, scene.box, params);
+  const g = mesh ? cutGeometry(item, target, mesh, params) : null;
+  if (!g || !g.ok) return `plane cut of ${item.of} by ${plane}`;
+  const equation = item.points ? ` (${planeEquation(g.cut.plane)})` : "";
+  if (g.cut.loops.length === 0) return `plane cut of ${item.of} by ${plane}${equation}: the plane misses the solid`;
+  const shape = g.cut.corners !== null ? `a ${polygonName(g.cut.corners)}` : g.cut.loops.length > 1 ? `${g.cut.loops.length} pieces` : "a curved section";
+  return `plane cut of ${item.of} by ${plane}${equation}: ${shape}, area ≈ ${n(g.cut.area)}`;
 }
 
 /** The analysis of the visible functions as text: zeros, extrema, y-intercepts and intersections. */
@@ -236,6 +275,16 @@ export class GraphSession {
     return this.#add(newRevolution(this.#scene, input));
   }
 
+  addSection(input: SectionInput): EditResult {
+    if (input.shape === "cut") {
+      if (input.equation !== undefined && input.points !== undefined) return { ok: false, errors: ["Give the plane either as an equation or as three points, not both."] };
+      if (input.of === undefined && !this.#scene.items.some((i) => i.kind === "solid" || i.kind === "revolution")) return { ok: false, errors: ["Add a solid first (add_solid or add_revolution), or give of, the id of the solid to cut."] };
+    }
+    if (input.shape === "slice" && input.of === undefined && !this.#scene.items.some((i) => i.kind === "surface")) return { ok: false, errors: ["Add a surface first (add_surface), or give of, the id of the surface to slice."] };
+    if (input.shape === "conic" && input.tilt !== undefined && input.curve !== undefined) return { ok: false, errors: ["Give either tilt or curve (which chooses the tilt), not both."] };
+    return this.#add(newSection(this.#scene, input));
+  }
+
   addParameter(input: ParameterInput): EditResult {
     return this.#add(newParameter(this.#scene, input));
   }
@@ -261,9 +310,10 @@ export class GraphSession {
     const misplaced = dimensionProblem(item.kind, this.#scene.dimension);
     if (misplaced) return { ok: false, errors: [misplaced.replace("switch the graph to 3D first (dimension \"3d\")", "start one with new_graph and dimension \"3d\"")] };
     if (this.#has(item.id)) return { ok: false, errors: [`An item with id "${item.id}" already exists.`] };
-    const problems = itemProblems(item, sceneParams(this.#scene));
+    const problems = itemProblems(item, sceneParams(this.#scene), this.#scene.items);
     if (problems.length > 0) return { ok: false, errors: problems };
-    return this.#commit(addItem(this.#scene, item), `Added ${describeItem(item, sceneParams(this.#scene))}.`, item.id);
+    const next = addItem(this.#scene, item);
+    return this.#commit(next, `Added ${describeItem(item, sceneParams(next), next)}.`, item.id);
   }
 
   /** Changes fields of one item; a region switches its shape as `patchItem` describes. */
@@ -283,9 +333,10 @@ export class GraphSession {
     const items = this.#scene.items.map((i) => (i.id === id ? updated : i));
     const next = { ...this.#scene, items };
     // Changing a parameter's name must not leave other items unreadable; any other item must itself be readable.
-    const problems = updated.kind === "parameter" ? newProblems(this.#scene, next) : itemProblems(updated, sceneParams(next));
+    // Changing a solid or surface must not leave a section of it undrawable either.
+    const problems = updated.kind === "parameter" ? newProblems(this.#scene, next) : [...itemProblems(updated, sceneParams(next), next.items), ...newProblems(this.#scene, next).filter((p) => !p.startsWith(`${id}:`))];
     if (problems.length > 0) return { ok: false, errors: problems };
-    return this.#commit(next, `Updated ${describeItem(updated, sceneParams(next))}.`, id);
+    return this.#commit(next, `Updated ${describeItem(updated, sceneParams(next), next)}.`, id);
   }
 
   removeItem(id: string): EditResult {

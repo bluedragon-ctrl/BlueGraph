@@ -1,0 +1,387 @@
+/**
+ * The section lists of 3D graphs, one per kind of section (rows as in
+ * item-list.ts):
+ *
+ * - plane cuts: the solid to cut, and the plane as an equation or through
+ *   three points (switching keeps the plane), with the section's shape and
+ *   area;
+ * - slices: the surface, x, y or z = the values (a list such as -2, 0, 2),
+ *   and whether the cutting planes are shown;
+ * - conic sections: the curve to cut (which sets the plane's tilt), the tilt
+ *   and the distance of the plane from the apex, the size of the cone and
+ *   where its apex is, with the name of the curve.
+ */
+import {
+  conicTilt,
+  conicType,
+  cutGeometry,
+  cutTargetMesh,
+  formatValue,
+  newSection,
+  planeEquation,
+  planeFromEquation,
+  planeThroughPoints,
+  polygonName,
+  sceneParams,
+  type ConicSection,
+  type CutSection,
+  type Item,
+  type ItemPatch,
+  type Point3,
+  type Scene,
+  type SectionItem,
+  type SliceAxis,
+  type SliceSection,
+} from "@bluegraph/core";
+import { setValue } from "./annotation-lists.js";
+import { fillErrorLine, firstError } from "./error-line.js";
+import { el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
+import { field, numberInput, show } from "./solid-list.js";
+import type { SceneStore } from "./store.js";
+
+/** What a section's errors depend on: the item, the parameter names and the items it could be of. */
+function checkKey(item: Item, scene: Scene): string {
+  const others = scene.items.flatMap((i) => (i.kind === "parameter" ? [i.name] : i.kind === "surface" ? [`${i.id}:${i.kind}:${i.expr}`] : [`${i.id}:${i.kind}`]));
+  return JSON.stringify([item, others]);
+}
+
+interface Checked {
+  error: HTMLElement;
+  checked: string | null;
+  fields: Record<string, HTMLElement>;
+}
+
+function checkSection(body: Checked, li: HTMLLIElement, item: SectionItem, scene: Scene): void {
+  const key = checkKey(item, scene);
+  if (body.checked === key) return;
+  body.checked = key;
+  const problem = firstError(item, scene);
+  li.classList.toggle("has-error", problem !== null);
+  for (const [name, input] of Object.entries(body.fields)) input.setAttribute("aria-invalid", String(problem?.field === name));
+  fillErrorLine(body.error, problem?.source ?? "", problem?.error ?? null);
+}
+
+/** A select of the items a section can be of; an id that is not there (any more) stays as an option, marked missing. */
+function fillTargets(select: HTMLSelectElement, scene: Scene, kinds: readonly string[], current: string): void {
+  const names: Record<string, string> = { solid: "", revolution: "solid of revolution", surface: "surface" };
+  const options = scene.items.filter((i) => kinds.includes(i.kind)).map((i) => ({ value: i.id, text: `${i.id} (${i.kind === "solid" ? i.shape : names[i.kind]})` }));
+  if (!options.some((o) => o.value === current)) options.unshift({ value: current, text: current === "" ? "choose…" : `${current} (missing)` });
+  const key = JSON.stringify(options);
+  if (select.dataset.key !== key) {
+    select.dataset.key = key;
+    select.replaceChildren(
+      ...options.map((o) => {
+        const option = select.ownerDocument.createElement("option");
+        option.value = o.value;
+        option.textContent = o.text;
+        return option;
+      }),
+    );
+  }
+  select.value = current;
+}
+
+function targetSelect(doc: Document, edit: (patch: ItemPatch) => void): HTMLSelectElement {
+  const select = el(doc, "select", "so-shape");
+  select.addEventListener("change", () => edit({ of: select.value }));
+  return select;
+}
+
+function checkbox(doc: Document, className: string, text: string, onChange: (checked: boolean) => void): { input: HTMLInputElement; box: HTMLElement } {
+  const input = el(doc, "input", className);
+  input.type = "checkbox";
+  input.addEventListener("change", () => onChange(input.checked));
+  const box = el(doc, "label", "so-field");
+  const span = el(doc, "span", "range-dash");
+  span.textContent = text;
+  box.append(input, span);
+  return { input, box };
+}
+
+/** Three points on a plane, as simple as they come: where it meets the axes, then steps along the axes it is parallel to (to switch a cut from an equation to points). */
+export function pointsOn(equation: string, params: Record<string, number>): Point3[] | null {
+  const r = planeFromEquation(equation, params);
+  if (!r.ok) return null;
+  const { normal, offset } = r.value;
+  const round = (p: number[]): Point3 => p.map((v) => Math.round(v * 1000) / 1000 + 0) as unknown as Point3;
+  const axes = [0, 1, 2] as const;
+  const unit = (k: number) => axes.map((i) => (i === k ? 1 : 0));
+  const tilted = axes.filter((k) => Math.abs(normal[k]) > 1e-9);
+  const candidates: number[][] = [];
+  if (Math.abs(offset) > 1e-9) for (const k of tilted) candidates.push(unit(k).map((v) => (v * offset) / normal[k]));
+  const base = candidates[0] ?? [0, 0, 0];
+  if (candidates.length === 0) candidates.push(base);
+  for (const k of axes) if (!tilted.includes(k)) candidates.push(base.map((v, i) => v + (i === k ? 1 : 0)));
+  for (const k of tilted) for (const j of tilted) if (j !== k) candidates.push(base.map((v, i) => v + (i === k ? 1 : 0) - (i === j ? normal[k] / normal[j] : 0)));
+  // The first three that fix the plane.
+  for (let a = 0; a < candidates.length; a++) {
+    for (let b = a + 1; b < candidates.length; b++) {
+      for (let c = b + 1; c < candidates.length; c++) {
+        const points = [candidates[a]!, candidates[b]!, candidates[c]!].map(round);
+        if (planeThroughPoints(points).ok) return points;
+      }
+    }
+  }
+  return null;
+}
+
+// --- plane cuts ---------------------------------------------------------------------
+
+/** The section of a cut as its row shows it: "hexagon, A ≈ 5.196", or a dash. */
+export function cutText(item: CutSection, scene: Scene): string {
+  const target = scene.items.find((i) => i.id === item.of);
+  if (!target || (target.kind !== "solid" && target.kind !== "revolution")) return "";
+  const params = sceneParams(scene);
+  const mesh = cutTargetMesh(target, scene.box, params);
+  const g = mesh ? cutGeometry(item, target, mesh, params) : null;
+  if (!g || !g.ok) return "";
+  if (g.cut.loops.length === 0) return "misses the solid";
+  const shape = g.cut.corners !== null ? `${polygonName(g.cut.corners)}, ` : "";
+  return `${shape}A ≈ ${formatValue(g.cut.area)}`;
+}
+
+export function mountCutList(container: HTMLElement, store: SceneStore): () => void {
+  return mountItemList<CutSection, ReturnType<typeof body>>(container, store, {
+    sectionClass: "cuts",
+    label: "Plane cuts",
+    listClass: "an-list",
+    rowClass: "fn an sc",
+    addClass: "fn-add an-add",
+    addText: "+ Add plane cut",
+    noun: "plane cut",
+    items: (scene) => scene.items.filter((i: Item): i is CutSection => i.kind === "section" && i.shape === "cut"),
+    create: (scene) => newSection(scene, { shape: "cut" }) as CutSection,
+    build: (doc, id, edit) => body(doc, id, edit),
+    update(b, item, n, li, scene) {
+      fillTargets(b.of, scene, ["solid", "revolution"], item.of);
+      b.of.setAttribute("aria-label", `Plane cut ${n}: solid`);
+      b.mode.value = item.points ? "points" : "equation";
+      b.mode.setAttribute("aria-label", `Plane cut ${n}: plane given by`);
+      b.equationBox.hidden = item.points !== undefined;
+      b.pointsBox.hidden = item.points === undefined;
+      setValue(b.equation, item.equation ?? "");
+      b.equation.setAttribute("aria-label", `Plane cut ${n}: plane`);
+      b.current = item;
+      b.points.forEach((row, i) =>
+        row.forEach((input, k) => {
+          input.setAttribute("aria-label", `Plane cut ${n}: point ${i + 1} ${"xyz"[k]}`);
+          if (item.points) show(input, item.points[i]![k]!, 1);
+        }),
+      );
+      const key = JSON.stringify([item, scene.box, scene.items.filter((i) => i.id === item.of), sceneParams(scene)]);
+      if (b.infoKey !== key) {
+        b.infoKey = key;
+        b.info.textContent = cutText(item, scene);
+      }
+      b.scene = scene;
+      checkSection(b, li, item, scene);
+    },
+  });
+
+  function body(doc: Document, id: string, edit: (patch: ItemPatch) => void) {
+    const error = errorLine(doc, `sc-error-${id}`);
+    const of = targetSelect(doc, edit);
+    const mode = el(doc, "select", "so-shape");
+    for (const [value, text] of [["equation", "plane by equation"], ["points", "plane through 3 points"]] as const) {
+      const option = el(doc, "option", "");
+      option.value = value;
+      option.textContent = text;
+      mode.append(option);
+    }
+    const equation = expressionInput(doc, "e.g. x + y + z = 3", (v) => edit({ equation: v }));
+    equation.setAttribute("aria-describedby", error.id);
+    const equationBox = prefixedField(doc, "plane:", equation);
+    const pointsBox = el(doc, "div", "sc-points");
+    const points = [0, 1, 2].map((i) => {
+      const row = el(doc, "div", "an-at so-place");
+      const label = el(doc, "span", "range-dash");
+      label.textContent = `P${i + 1}`;
+      row.append(label);
+      const inputs = [0, 1, 2].map((k) => {
+        const input = numberInput(doc, "", (value) => {
+          const current = state.current?.points;
+          if (!current) return null;
+          const next = current.map((p) => [...p] as Point3);
+          next[i]![k] = value;
+          edit({ points: next });
+          return null;
+        });
+        // Three numbers in a row: (x, y, z), named by their placeholders and labels.
+        input.placeholder = "xyz"[k]!;
+        row.append(input);
+        return input;
+      });
+      pointsBox.append(row);
+      return inputs;
+    });
+    mode.addEventListener("change", () => {
+      const item = state.current;
+      if (!item || !state.scene) return;
+      const params = sceneParams(state.scene);
+      if (mode.value === "points") {
+        edit({ points: pointsOn(item.equation ?? "", params) ?? [[0, 0, 0], [1, 0, 0], [0, 1, 0]] });
+      } else {
+        const plane = item.points ? planeThroughPoints(item.points) : null;
+        edit({ equation: plane?.ok ? planeEquation(plane.value) : "z = 0" });
+      }
+    });
+    const info = el(doc, "span", "rv-volume");
+    info.setAttribute("aria-live", "polite");
+    const top = el(doc, "div", "an-at so-place");
+    top.append(of, mode, info);
+    const main = el(doc, "div", "fn-main an-main");
+    main.append(top, equationBox, pointsBox, error);
+    const state = {
+      main,
+      focus: of as HTMLElement,
+      of,
+      mode,
+      equation,
+      equationBox,
+      pointsBox,
+      points,
+      info,
+      infoKey: null as string | null,
+      error,
+      fields: { of, equation, points: pointsBox } as Record<string, HTMLElement>,
+      checked: null as string | null,
+      current: null as CutSection | null,
+      scene: null as Scene | null,
+    };
+    return state;
+  }
+}
+
+// --- slices --------------------------------------------------------------------------
+
+export function mountSliceList(container: HTMLElement, store: SceneStore): () => void {
+  return mountItemList<SliceSection, ReturnType<typeof body>>(container, store, {
+    sectionClass: "slices",
+    label: "Slices of surfaces",
+    listClass: "an-list",
+    rowClass: "fn an sl",
+    addClass: "fn-add an-add",
+    addText: "+ Add slice",
+    noun: "slice",
+    items: (scene) => scene.items.filter((i: Item): i is SliceSection => i.kind === "section" && i.shape === "slice"),
+    create: (scene) => newSection(scene, { shape: "slice" }) as SliceSection,
+    build: (doc, id, edit) => body(doc, id, edit),
+    update(b, item, n, li, scene) {
+      fillTargets(b.of, scene, ["surface"], item.of);
+      b.of.setAttribute("aria-label", `Slice ${n}: surface`);
+      b.axis.value = item.axis;
+      b.axis.setAttribute("aria-label", `Slice ${n}: plane`);
+      setValue(b.at, item.at);
+      b.at.setAttribute("aria-label", `Slice ${n}: values`);
+      b.plane.checked = item.plane;
+      b.plane.setAttribute("aria-label", `Slice ${n}: show the planes`);
+      checkSection(b, li, item, scene);
+    },
+  });
+
+  function body(doc: Document, id: string, edit: (patch: ItemPatch) => void) {
+    const error = errorLine(doc, `sl-error-${id}`);
+    const of = targetSelect(doc, edit);
+    const axis = el(doc, "select", "so-shape");
+    for (const [value, text] of [["x", "x ="], ["y", "y ="], ["z", "z = (contour lines)"]] as const) {
+      const option = el(doc, "option", "");
+      option.value = value;
+      option.textContent = text;
+      axis.append(option);
+    }
+    axis.addEventListener("change", () => edit({ axis: axis.value as SliceAxis }));
+    const at = expressionInput(doc, "e.g. -2, 0, 2", (v) => edit({ at: v }));
+    at.setAttribute("aria-describedby", error.id);
+    const plane = checkbox(doc, "sl-plane", "planes", (checked) => edit({ plane: checked }));
+    const top = el(doc, "div", "an-at so-place");
+    top.append(of, plane.box);
+    const where = el(doc, "div", "an-at");
+    where.append(axis, prefixedField(doc, "", at));
+    const main = el(doc, "div", "fn-main an-main");
+    main.append(top, where, error);
+    return { main, focus: of as HTMLElement, of, axis, at, plane: plane.input, error, fields: { of, at } as Record<string, HTMLElement>, checked: null as string | null };
+  }
+}
+
+// --- conic sections ---------------------------------------------------------------------
+
+const CURVES = ["circle", "ellipse", "parabola", "hyperbola"] as const;
+
+export function mountConicList(container: HTMLElement, store: SceneStore): () => void {
+  return mountItemList<ConicSection, ReturnType<typeof body>>(container, store, {
+    sectionClass: "conics",
+    label: "Conic sections",
+    listClass: "an-list",
+    rowClass: "fn an cs",
+    addClass: "fn-add an-add",
+    addText: "+ Add conic section",
+    noun: "conic section",
+    items: (scene) => scene.items.filter((i: Item): i is ConicSection => i.kind === "section" && i.shape === "conic"),
+    create: (scene) => newSection(scene, { shape: "conic", curve: "ellipse" }) as ConicSection,
+    build: (doc, _id, edit) => body(doc, edit),
+    update(b, item, n) {
+      b.current = item;
+      const type = conicType(item);
+      // The preset that gives this tilt, if any.
+      const preset = CURVES.find((c) => Math.abs(conicTilt(item, c) - item.tilt) < 1e-9);
+      b.curve.value = preset ?? "";
+      b.curve.setAttribute("aria-label", `Conic section ${n}: curve`);
+      b.type.textContent = type;
+      for (const key of ["tilt", "distance", "height", "radius", "x", "y", "z"] as const) {
+        b.numbers[key].setAttribute("aria-label", `Conic section ${n}: ${key}`);
+        show(b.numbers[key], item[key], key === "tilt" ? 90 : 1);
+      }
+      b.plane.checked = item.plane;
+      b.plane.setAttribute("aria-label", `Conic section ${n}: show the plane`);
+      b.inset.checked = item.inset;
+      b.inset.setAttribute("aria-label", `Conic section ${n}: show the curve in 2D`);
+    },
+  });
+
+  function body(doc: Document, edit: (patch: ItemPatch) => void) {
+    const state = { current: null as ConicSection | null };
+    const curve = el(doc, "select", "so-shape");
+    const custom = el(doc, "option", "");
+    custom.value = "";
+    custom.textContent = "tilt as set";
+    curve.append(custom);
+    for (const c of CURVES) {
+      const option = el(doc, "option", "");
+      option.value = c;
+      option.textContent = c;
+      curve.append(option);
+    }
+    curve.addEventListener("change", () => {
+      const item = state.current;
+      if (item && curve.value !== "") edit({ tilt: conicTilt(item, curve.value as (typeof CURVES)[number]) });
+    });
+    const type = el(doc, "span", "rv-volume");
+    type.setAttribute("aria-live", "polite");
+    const numbers = {} as Record<"tilt" | "distance" | "height" | "radius" | "x" | "y" | "z", HTMLInputElement>;
+    const number = (key: keyof typeof numbers, check: (v: number) => string | null) => {
+      numbers[key] = numberInput(doc, "", (v) => {
+        const problem = check(v);
+        if (!problem) edit({ [key]: v });
+        return problem;
+      });
+      return field(doc, key === "tilt" ? "tilt °" : key, numbers[key]);
+    };
+    const positive = (v: number) => (v > 0 ? null : "Must be greater than 0.");
+    const plane = el(doc, "div", "an-at so-place");
+    plane.append(
+      number("tilt", (v) => (v >= 0 && v <= 90 ? null : "The tilt is from 0° to 90°.")),
+      number("distance", () => null),
+    );
+    const cone = el(doc, "div", "an-at so-place");
+    const apex = el(doc, "span", "range-dash");
+    apex.textContent = "apex";
+    cone.append(number("height", positive), number("radius", positive), apex, number("x", () => null), number("y", () => null), number("z", () => null));
+    const planeBox = checkbox(doc, "cs-plane", "plane", (checked) => edit({ plane: checked }));
+    const insetBox = checkbox(doc, "cs-inset", "2D curve", (checked) => edit({ inset: checked }));
+    const top = el(doc, "div", "an-at so-place");
+    top.append(curve, type, planeBox.box, insetBox.box);
+    const main = el(doc, "div", "fn-main an-main");
+    main.append(top, plane, cone);
+    return Object.assign(state, { main, focus: curve as HTMLElement, curve, type, numbers, plane: planeBox.input, inset: insetBox.input });
+  }
+}

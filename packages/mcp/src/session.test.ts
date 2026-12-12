@@ -243,6 +243,44 @@ describe("curves", () => {
     expect(errorsOf(s.updateItem("v1", { shape: "cube" }))[0]).toMatch(/A solid of revolution has no field "shape"/);
   });
 
+  it("cuts solids by planes and tells the section", () => {
+    const s = new GraphSession();
+    s.newGraph({ dimension: "3d" });
+    expect(errorsOf(s.addSection({ shape: "cut", equation: "z = 1" }))[0]).toMatch(/Add a solid first/);
+    s.addSolid({ shape: "cube", side: 2 });
+    expect(s.addSection({ shape: "cut", equation: "x + y + z = 1" })).toMatchObject({
+      ok: true,
+      id: "sec1",
+      message: "Added sec1: plane cut of b1 by the plane x + y + z = 1: a hexagon, area ≈ 5.196 (#c0392b).",
+    });
+    expect(s.addSection({ shape: "cut", points: [[-1, -1, 0], [1, -1, 0], [0, 1, 2]] })).toMatchObject({
+      ok: true,
+      message: expect.stringContaining("(y - z = -1): a quadrilateral, area ≈ 5.657"),
+    });
+    expect(errorsOf(s.addSection({ shape: "cut", equation: "x*y = 1" }))[0]).toMatch(/^sec3: equation "x\*y = 1": A plane's equation must be linear/);
+    expect(errorsOf(s.addSection({ shape: "cut", of: "b9", equation: "z = 1" }))[0]).toMatch(/There is no solid or solid of revolution with id "b9" \(b1 can be used\)/);
+    expect(errorsOf(s.addSection({ shape: "cut", equation: "z = 1", points: [[0, 0, 0], [1, 0, 0], [0, 1, 0]] }))[0]).toMatch(/not both/);
+    expect(s.updateItem("sec1", { equation: "z = 1" })).toMatchObject({ ok: true, message: expect.stringContaining("a quadrilateral, area ≈ 4") });
+    expect(s.updateItem("sec1", { equation: "z = 7" })).toMatchObject({ ok: true, message: expect.stringContaining("the plane misses the solid") });
+    // The cube cannot go while sections are of it.
+    expect(errorsOf(s.removeItem("b1"))[0]).toMatch(/sec1: of "b1": There is no solid .* Remove or change those items first\./);
+  });
+
+  it("slices surfaces and cuts cones in conic sections", () => {
+    const s = new GraphSession();
+    s.newGraph({ dimension: "3d" });
+    expect(errorsOf(s.addSection({ shape: "slice" }))[0]).toMatch(/Add a surface first/);
+    s.addSurface({ expr: "x^2 - y^2" });
+    expect(s.addSection({ shape: "slice", at: "-1, 0, 1" })).toMatchObject({ ok: true, message: "Added sec1: contour lines of s1 at z = -1, 0, 1, with the cutting planes (#c0392b)." });
+    expect(errorsOf(s.addSection({ shape: "slice", axis: "x", at: "1, " }))[0]).toMatch(/^sec2: at "1, ": A value is missing/);
+    expect(s.updateItem("sec1", { axis: "x", at: "2", plane: false })).toMatchObject({ ok: true, message: expect.stringContaining("traces of s1 at x = 2 (") });
+    expect(s.addSection({ shape: "conic", curve: "parabola" })).toMatchObject({ ok: true, message: expect.stringContaining("conic section: a parabola") });
+    expect(s.addSection({ shape: "conic", curve: "hyperbola", id: "h" })).toMatchObject({ ok: true, message: expect.stringContaining("a hyperbola (double cone with apex (0, 0, 0)") });
+    expect(s.updateItem("h", { tilt: 0 })).toMatchObject({ ok: true, message: expect.stringContaining("a circle") });
+    expect(errorsOf(s.addSection({ shape: "conic", curve: "ellipse", tilt: 3 }))[0]).toMatch(/not both/);
+    expect(errorsOf(s.updateItem("h", { of: "s1" }))[0]).toMatch(/has no field "of"/);
+  });
+
   it("keeps 2D and 3D items apart", () => {
     const s = new GraphSession();
     expect(s.addSurface({ expr: "x*y" })).toEqual({ ok: false, errors: ['A surface belongs to a 3D graph; start one with new_graph and dimension "3d".'] });

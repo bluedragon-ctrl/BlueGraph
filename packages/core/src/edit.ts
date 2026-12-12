@@ -12,9 +12,11 @@ import { curveFieldErrors, type CurveField } from "./curves.js";
 import { parseInequality } from "./inequality.js";
 import { compileSurface } from "./space.js";
 import { revolutionFieldErrors, type RevolutionField } from "./revolution.js";
+import { conicTilt, sectionFieldErrors, type SectionField } from "./sections.js";
 import { nextColor, nextItemId, nextParameterName } from "./naming.js";
 import type { RegionField } from "./region.js";
 import {
+  CONIC_DEFAULTS,
   CURVE_RANGE_DEFAULTS,
   PARAMETER_DEFAULTS,
   REVOLUTION_DEFAULTS,
@@ -32,7 +34,11 @@ import {
   type RegionItem,
   type RevolutionAxis,
   type RevolutionItem,
+  type Point3,
   type Scene,
+  type SectionItem,
+  type SectionShape,
+  type SliceAxis,
   type ShadingStyle,
   type SolidItem,
   type SolidShape,
@@ -87,8 +93,18 @@ export interface ItemPatch {
   /** Solid of revolution: the x-range (expressions), the axis, and whether the generating curve and the axis are shown. */
   from?: string | number;
   to?: string | number;
-  axis?: RevolutionAxis;
+  axis?: RevolutionAxis | SliceAxis;
   curve?: boolean;
+  /** Section: the id of the solid (cut) or surface (slice) it is of. */
+  of?: string;
+  /** Plane cut: three points of the plane (instead of `equation`). */
+  points?: Point3[];
+  /** Conic section: the plane's tilt (degrees from the horizontal) and distance from the apex. */
+  tilt?: number;
+  distance?: number;
+  /** Slice and conic section: show the cutting plane. Conic section: show the curve in 2D beside the picture. */
+  plane?: boolean;
+  inset?: boolean;
 }
 
 const FUNCTION_FIELDS = ["expr", "color", "visible", "domain"] as const;
@@ -102,6 +118,9 @@ const PARAMETRIC_FIELDS = ["x", "y", "tMin", "tMax", "color", "visible"] as cons
 const POLAR_FIELDS = ["r", "tMin", "tMax", "color", "visible"] as const;
 const SURFACE_FIELDS = ["expr", "color", "style", "visible"] as const;
 const REVOLUTION_FIELDS = ["expr", "from", "to", "axis", "curve", "color", "style", "visible"] as const;
+const CUT_FIELDS = ["of", "equation", "points", "color", "style", "visible"] as const;
+const SLICE_FIELDS = ["of", "axis", "at", "plane", "color", "style", "visible"] as const;
+const CONIC_FIELDS = ["x", "y", "z", "height", "radius", "tilt", "distance", "plane", "inset", "color", "style", "visible"] as const;
 const SOLID_FIELDS = ["shape", "x", "y", "z", "side", "width", "depth", "height", "radius", "sides", "labels", "color", "style", "visible"] as const;
 
 /** The patch fields an item takes. A region takes f, g and inequality whatever its shape (see `patchItem`). */
@@ -131,6 +150,8 @@ export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
       return SOLID_FIELDS;
     case "revolution":
       return REVOLUTION_FIELDS;
+    case "section":
+      return item.shape === "cut" ? CUT_FIELDS : item.shape === "slice" ? SLICE_FIELDS : CONIC_FIELDS;
   }
 }
 
@@ -422,6 +443,75 @@ export function newRevolution(scene: Scene, input: RevolutionInput = {}): Revolu
   };
 }
 
+export interface SectionInput {
+  shape: SectionShape;
+  /** Cut: the solid or solid of revolution; slice: the surface (default: the last one of the scene). */
+  of?: string;
+  /** Cut: the plane's equation, such as x + y + z = 3 (default: a plane through the middle of the solid). */
+  equation?: string;
+  /** Cut: three points of the plane instead of an equation. */
+  points?: Point3[];
+  /** Slice: x, y or z = the values of `at` (default z = 0). */
+  axis?: SliceAxis;
+  at?: string | number;
+  /** Slice and conic: show the cutting plane (default true). */
+  plane?: boolean;
+  /** Conic: the apex, the size of each half of the cone, and the plane. */
+  x?: number;
+  y?: number;
+  z?: number;
+  height?: number;
+  radius?: number;
+  tilt?: number;
+  distance?: number;
+  /** Conic: the curve the tilt is chosen for when `tilt` is left out. */
+  curve?: "circle" | "ellipse" | "parabola" | "hyperbola";
+  /** Conic: show the curve in 2D beside the picture (default true). */
+  inset?: boolean;
+  id?: string;
+  color?: string;
+  style?: ShadingStyle;
+}
+
+/** A plane through about the middle of a solid, tilted so it cuts a typical section (a cube's is a hexagon). */
+function middlePlane(target: Item | undefined): string {
+  let centre: [number, number, number] = [0, 0, 0];
+  if (target?.kind === "solid") {
+    const height = target.shape === "sphere" ? 0 : target.shape === "cube" ? (target.side ?? 2) : (target.height ?? (target.shape === "cuboid" ? 2 : 3));
+    centre = [target.x, target.y, target.z + height / 2];
+  }
+  const c = Math.round((centre[0] + centre[1] + centre[2]) * 10) / 10;
+  return `x + y + z = ${c}`;
+}
+
+/** A new section of a 3D scene: a plane cut of a solid, slices of a surface, or a conic section. */
+export function newSection(scene: Scene, input: SectionInput): SectionItem {
+  const common = { id: input.id ?? nextItemId(scene, "sec"), kind: "section" as const, color: input.color ?? nextColor(scene), style: input.style ?? "hatch", visible: true };
+  const last = (kinds: readonly string[]) => [...scene.items].reverse().find((i) => kinds.includes(i.kind));
+  if (input.shape === "cut") {
+    const of = input.of ?? last(["solid", "revolution"])?.id ?? "";
+    const target = scene.items.find((i) => i.id === of);
+    const plane = input.points ? { points: input.points.map((p) => [...p] as Point3) } : { equation: input.equation ?? middlePlane(target) };
+    return { ...common, shape: "cut", of, ...plane };
+  }
+  if (input.shape === "slice") {
+    return { ...common, shape: "slice", of: input.of ?? last(["surface"])?.id ?? "", axis: input.axis ?? "z", at: String(input.at ?? "0"), plane: input.plane ?? true };
+  }
+  const size = { height: input.height ?? CONIC_DEFAULTS.height, radius: input.radius ?? CONIC_DEFAULTS.radius };
+  return {
+    ...common,
+    shape: "conic",
+    x: input.x ?? 0,
+    y: input.y ?? 0,
+    z: input.z ?? 0,
+    ...size,
+    tilt: input.tilt ?? (input.curve ? conicTilt(size, input.curve) : CONIC_DEFAULTS.tilt),
+    distance: input.distance ?? CONIC_DEFAULTS.distance,
+    plane: input.plane ?? true,
+    inset: input.inset ?? true,
+  };
+}
+
 /** Why a solid's numbers are not usable (one line each); empty when they are. The schema's rules, in words. */
 export function solidProblems(item: SolidItem): string[] {
   const parsed = SolidItemSchema.safeParse(item);
@@ -481,6 +571,11 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
     next.shape = shape;
     fields = REGION_FIELDS.filter((k) => (shape === "between" ? k !== "inequality" : k !== "f" && k !== "g"));
   }
+  if (item.kind === "section" && item.shape === "cut") {
+    // A cut's plane is an equation or three points: giving one drops the other.
+    if (patch.points !== undefined) delete next.equation;
+    else if (patch.equation !== undefined) delete next.points;
+  }
   for (const key of fields) {
     const value = patch[key as keyof ItemPatch];
     if (value === undefined) continue;
@@ -488,7 +583,9 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
     else if (key === "domain") next.domain = { ...(value as Domain) };
     else if ((key === "x" || key === "y") && (item.kind === "point" || item.kind === "parametric")) next[key] = String(value);
     else if (key === "tMin" || key === "tMax" || key === "from" || key === "to") next[key] = String(value);
-    else if ((key === "x" || key === "y") && (item.kind === "label" || item.kind === "solid")) next[key] = typeof value === "string" ? Number(value) : value;
+    else if ((key === "x" || key === "y") && (item.kind === "label" || item.kind === "solid" || item.kind === "section")) next[key] = typeof value === "string" ? Number(value) : value;
+    else if (key === "at" && item.kind === "section") next.at = String(value);
+    else if (key === "points") next.points = (value as Point3[]).map((p) => [...p]);
     else next[key] = value;
   }
   if (item.kind === "parameter" && patch.value === undefined) {
@@ -519,7 +616,7 @@ export function setRegionShape(scene: Scene, id: string, shape: RegionItem["shap
 }
 
 /** A text field of an item that holds an expression. */
-export type ItemField = "expr" | RegionField | "x" | "y" | "at" | CurveField | RevolutionField;
+export type ItemField = "expr" | RegionField | "x" | "y" | "at" | CurveField | RevolutionField | SectionField;
 
 /** An expression of an item that cannot be read. */
 export interface FieldError {
@@ -532,10 +629,12 @@ export interface FieldError {
 /**
  * The expressions of `item` that cannot be read, in field order. An empty text
  * counts as an error. `params` are the scene's parameters (see `sceneParams`):
- * an expression may use their names.
+ * an expression may use their names. A section is checked against the
+ * scene's `items` (the solid or surface it is of must be there).
  */
-export function itemErrors(item: Item, params: Params = {}): FieldError[] {
+export function itemErrors(item: Item, params: Params = {}, items: readonly Item[] = []): FieldError[] {
   if (item.kind === "implicit" || item.kind === "parametric" || item.kind === "polar") return curveFieldErrors(item, params);
+  if (item.kind === "section") return sectionFieldErrors(item, params, items);
   if (item.kind === "revolution") return revolutionFieldErrors(item, params);
   const fields: [ItemField, string][] = (() => {
     switch (item.kind) {

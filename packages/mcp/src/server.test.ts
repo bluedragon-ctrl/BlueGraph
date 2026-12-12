@@ -41,7 +41,7 @@ function textOf(result: { content: Content[] }): string {
 describe("BlueGraph MCP server", () => {
   it("lists its tools and explains the notation", async () => {
     const { tools } = await client.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_revolution", "add_solid", "add_surface", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["add_function", "add_implicit", "add_label", "add_parameter", "add_parametric", "add_point", "add_polar", "add_region", "add_revolution", "add_section", "add_solid", "add_surface", "add_tangent", "analyze", "export", "get_graph", "live_view", "new_graph", "remove_item", "set_scene", "set_view", "update_item"]);
     expect(client.getInstructions()).toMatch(/ln = natural log/);
   });
 
@@ -140,6 +140,17 @@ describe("BlueGraph MCP server", () => {
     const result = await call("get_graph", { look: "clean" });
     expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
     expect(textOf(result)).toMatch(/v1: solid of revolution .* volume ≈/);
+    expect(textOf(result)).not.toMatch(/cannot be drawn/);
+  });
+
+  it("draws sections: a plane cut of a cube and a conic", async () => {
+    await call("new_graph", { dimension: "3d", xMin: -2, xMax: 2, yMin: -2, yMax: 2, zMin: -1, zMax: 3 });
+    await call("add_solid", { shape: "cube" });
+    expect(textOf(await call("add_section", { type: "cut", points: [[1, -1, 0], [1, 1, 0], [-1, 0, 2]] }))).toMatch(/^Added sec1: plane cut of b1 by the plane through \(1, -1, 0\), \(1, 1, 0\), \(-1, 0, 2\) \(x \+ z = 1\): a quadrilateral, area ≈ 5\.657/);
+    expect(textOf(await call("add_section", { type: "conic", curve: "ellipse", distance: 1 }))).toMatch(/conic section: an ellipse/);
+    expect(textOf(await call("update_item", { id: "sec2", tilt: 90 }))).toMatch(/a hyperbola/);
+    const result = await call("get_graph", { look: "clean" });
+    expect(result.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
     expect(textOf(result)).not.toMatch(/cannot be drawn/);
   });
 

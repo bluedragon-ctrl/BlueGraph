@@ -48,7 +48,14 @@ add_revolution turns the region between y = f(x) and the x-axis, for x from "fro
 (the axes of the box: the solid lies along that axis), and shows the generating curve y = f(x) in the xy-plane and the axis;
 the result tells the volume. To see a solid around the x-axis from the side with x to the right, use a camera azimuth of about -60
 (the generating curve, at positive y, is then behind the solid and dashed); azimuth 60 shows it in front, with x running to the left.
-A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces, solids and solids of revolution to 3D ones.
+add_section makes sections (3D): type "cut" cuts a solid or solid of revolution (of = its id) by a plane, given by an equation linear in x, y, z
+("x + y + z = 3", "z = 2") or by three points on it; the section is shaded and the result names its polygon (triangle ... hexagon) and its area.
+The solid stays whole and looks like glass: the section shows through it, its outline dashed on the faces at the back.
+Type "slice" slices a surface (of = its id) by planes x = c or y = c (traces, curves on the surface) or z = c (contour lines); at lists the values ("-2, 0, 2").
+Type "conic" draws a double cone (apex at x, y, z; height and radius of each half) cut by a plane tilted tilt degrees from the horizontal, distance from the apex
+(positive: above the apex, falling towards +x); curve "circle", "ellipse", "parabola" or "hyperbola" chooses the tilt for you. The curve is also drawn in 2D in a small
+figure beside the picture with its name. A circle needs tilt 0, an ellipse less tilt than the cone's side, a parabola exactly as steep, a hyperbola steeper (it cuts both halves).
+A graph is either 2D or 3D: functions, regions, curves, points, labels and tangents belong to 2D graphs, surfaces, solids, solids of revolution and sections to 3D ones.
 
 Colours are #rrggbb. Regions drawn from an existing function take its colour unless you give one.`;
 
@@ -298,6 +305,43 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
   );
 
   server.registerTool(
+    "add_section",
+    {
+      title: "Add section",
+      description:
+        'Draws a section in a 3D graph. type "cut": the plane cut of a solid or solid of revolution (of = its id, default the last one); give the plane as equation ' +
+        '(linear in x, y, z: "x + y + z = 3", "z = 1.5", "x - y = 0") or as three points [[x, y, z], ...] (they are marked). The section is shaded and outlined (dashed on the hidden faces); ' +
+        "the result tells its shape (triangle, quadrilateral, ... for solids with flat faces) and its area. " +
+        'type "slice": slices of a surface (of = its id, default the last one) by the planes axis = c for each value c in at ("1" or "-2, 0, 2"): x or y gives traces (curves on the surface), z gives contour lines; plane shows the cutting planes. ' +
+        'type "conic": a double cone with an upright axis, apex at (x, y, z) (default the origin), each half height tall (default 4) and radius wide at its end (default 2), cut by a plane ' +
+        "tilted tilt degrees from the horizontal (0 to 90) at distance from the apex (default 1.5; positive is above the apex and on the +x side). curve chooses the tilt for a circle, ellipse, parabola or hyperbola. " +
+        "The conic is shown on the cone, with the plane, and in 2D beside the picture (inset). The result names the curve.",
+      inputSchema: {
+        type: z.enum(["cut", "slice", "conic"]).describe("cut (a solid by a plane), slice (a surface by planes x, y or z = c), conic (a double cone by a plane)."),
+        of: z.string().optional().describe("cut: id of the solid or solid of revolution; slice: id of the surface (default: the last one)."),
+        equation: z.string().optional().describe('cut: the plane, e.g. "x + y + z = 3" or "z = 2" (parameters may be used).'),
+        points: z.array(z.tuple([z.number(), z.number(), z.number()])).length(3).optional().describe("cut: three points of the plane instead of an equation, e.g. [[1, 0, 0], [0, 1, 0], [0, 0, 1]]."),
+        axis: z.enum(["x", "y", "z"]).optional().describe("slice: x or y = c (traces) or z = c (contour lines; default)."),
+        at: z.union([z.number(), z.string()]).optional().describe('slice: the values of c, separated by commas, e.g. "-2, 0, 2" (default 0).'),
+        plane: z.boolean().optional().describe("slice and conic: show the cutting plane (default true)."),
+        x: z.number().optional().describe("conic: apex x (default 0)."),
+        y: z.number().optional().describe("conic: apex y (default 0)."),
+        z: z.number().optional().describe("conic: apex z (default 0)."),
+        height: z.number().positive().optional().describe("conic: height of each half of the cone (default 4)."),
+        radius: z.number().positive().optional().describe("conic: radius at the end of each half (default 2)."),
+        tilt: z.number().min(0).max(90).optional().describe("conic: the plane's tilt in degrees from the horizontal (default 0, a circle)."),
+        distance: z.number().optional().describe("conic: distance of the plane from the apex (default 1.5; 0 gives a point, a line or two lines)."),
+        curve: z.enum(["circle", "ellipse", "parabola", "hyperbola"]).optional().describe("conic: the curve to cut; chooses the tilt."),
+        inset: z.boolean().optional().describe("conic: show the curve in 2D beside the picture (default true)."),
+        id: z.string().min(1).optional().describe("A name for the item (default sec1, sec2, ...)."),
+        color: z.string().optional().describe("Pencil colour as #rrggbb (default: the next unused pencil)."),
+        style: ShadingFields.style.describe("How the pencil look shades the section: one layer of lines (default), crossing layers, or a soft smudged tone."),
+      },
+    },
+    async ({ type, at, ...rest }) => edited(session, session.addSection({ shape: type, ...rest, ...(at !== undefined ? { at: String(at) } : {}) })),
+  );
+
+  server.registerTool(
     "add_parameter",
     {
       title: "Add parameter",
@@ -394,7 +438,9 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
         "labels x, y, text, color, visible; tangents f, at, color, visible; implicit curves equation, color, visible; " +
         "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, visible; solids shape, x, y, z, side, width, depth, height, radius, sides, labels, color, style, visible; " +
-        "solids of revolution expr, from, to, axis, curve, color, style, visible.",
+        "solids of revolution expr, from, to, axis, curve, color, style, visible; " +
+        "sections: cuts of, equation, points (giving one drops the other), color, style, visible; slices of, axis, at, plane, color, style, visible; " +
+        "conic sections x, y, z, height, radius, tilt, distance, plane, inset, color, style, visible.",
       inputSchema: {
         id: z.string().describe("The item to change."),
         expr: z.string().optional(),
@@ -416,17 +462,23 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         text: z.string().optional(),
         at: z.union([z.number(), z.string()]).optional(),
         shape: z.enum(SOLID_SHAPES).optional().describe("Solid: its shape."),
-        z: z.number().optional().describe("Solid: height of the base."),
+        z: z.number().optional().describe("Solid: height of the base. Conic section: apex z."),
         side: z.number().positive().optional().describe("Solid: edge of a cube, or of the base of a prism or pyramid."),
         width: z.number().positive().optional().describe("Solid: cuboid length along x."),
         depth: z.number().positive().optional().describe("Solid: cuboid length along y."),
-        height: z.number().positive().optional().describe("Solid: height."),
-        radius: z.number().positive().optional().describe("Solid: radius of a cylinder, cone or sphere."),
+        height: z.number().positive().optional().describe("Solid: height. Conic section: height of each half of the cone."),
+        radius: z.number().positive().optional().describe("Solid: radius of a cylinder, cone or sphere. Conic section: radius of the cone at its ends."),
         sides: z.number().int().min(3).max(12).optional().describe("Solid: corners of the base of a prism or pyramid."),
         labels: z.boolean().optional().describe("Solid: letters at the corners."),
         from: z.union([z.number(), z.string()]).optional().describe("Solid of revolution: start of the x-range."),
         to: z.union([z.number(), z.string()]).optional().describe("Solid of revolution: end of the x-range."),
-        axis: z.enum(["x", "y"]).optional().describe("Solid of revolution: the axis it turns around."),
+        axis: z.enum(["x", "y", "z"]).optional().describe("Solid of revolution: the axis it turns around (x or y). Slice: x, y or z = at."),
+        of: z.string().optional().describe("Section: the id of the solid (cut) or surface (slice)."),
+        points: z.array(z.tuple([z.number(), z.number(), z.number()])).length(3).optional().describe("Plane cut: three points of the plane (replaces equation)."),
+        tilt: z.number().min(0).max(90).optional().describe("Conic section: tilt of the plane in degrees."),
+        distance: z.number().optional().describe("Conic section: distance of the plane from the apex."),
+        plane: z.boolean().optional().describe("Slice, conic section: show the cutting plane."),
+        inset: z.boolean().optional().describe("Conic section: show the curve in 2D beside the picture."),
         curve: z.boolean().optional().describe("Solid of revolution: show the generating curve and the axis."),
         color: z.string().optional().describe("Pencil colour as #rrggbb."),
         visible: z.boolean().optional().describe("Show or hide the item."),
@@ -443,7 +495,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     "remove_item",
     {
       title: "Remove item",
-      description: "Removes an item (function, region, curve, parameter, point, label, tangent, surface, solid or solid of revolution) by id. A parameter that expressions still use cannot be removed.",
+      description: "Removes an item (function, region, curve, parameter, point, label, tangent, surface, solid, solid of revolution or section) by id. A parameter that expressions still use, or a solid or surface that a section is of, cannot be removed.",
       inputSchema: { id: z.string() },
       annotations: { destructiveHint: true },
     },
@@ -461,7 +513,9 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         'Regions: shape "between" with f and g, or shape "inequality" with inequality; optional color, style, tone, angle, domain, visible. ' +
         'Other items: {"kind": "parameter", "id": "a", "name": "a", "value": 2, "min": -5, "max": 5, "step": 0.1}, {"kind": "point", "id": "pt1", "x": "1", "y": "a", "label": "A"}, ' +
         '{"kind": "label", "id": "l1", "x": 1, "y": 2, "text": "hello"}, {"kind": "tangent", "id": "t1", "f": "x^2", "at": "1"}, {"kind": "implicit", "id": "c1", "equation": "x^2 + y^2 = 25"}, {"kind": "parametric", "id": "c2", "x": "cos(t)", "y": "sin(t)", "tMin": "0", "tMax": "2*pi"}, {"kind": "polar", "id": "c3", "r": "1 + cos(theta)"}. Put parameters before the items that use them. ' +
-        '3D: {"dimension": "3d", "box": {"xMin": -3, "xMax": 3, "yMin": -3, "yMax": 3, "zMin": -2, "zMax": 2}, "camera": {"azimuth": 30, "elevation": 25, "zoom": 1}, "items": [{"kind": "surface", "id": "s1", "expr": "x^2 - y^2"}]}.',
+        '3D: {"dimension": "3d", "box": {"xMin": -3, "xMax": 3, "yMin": -3, "yMax": 3, "zMin": -2, "zMax": 2}, "camera": {"azimuth": 30, "elevation": 25, "zoom": 1}, "items": [{"kind": "surface", "id": "s1", "expr": "x^2 - y^2"}]}. ' +
+        'Sections: {"kind": "section", "shape": "cut", "id": "sec1", "of": "b1", "equation": "x + y + z = 3"} (or "points": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), ' +
+        '{"kind": "section", "shape": "slice", "id": "sec2", "of": "s1", "axis": "z", "at": "-1, 0, 1"}, {"kind": "section", "shape": "conic", "id": "sec3", "tilt": 30, "distance": 1.5}.',
       inputSchema: { scene: z.record(z.string(), z.unknown()).describe("The scene document.") },
       annotations: { destructiveHint: true, idempotentHint: true },
     },
@@ -482,7 +536,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
       const problems = sceneProblems(scene);
       const lines = [
         `Picture: ${image.width} × ${image.height} px, ${image.look} look.`,
-        scene.items.length > 0 ? `Items:\n${scene.items.map((i) => `- ${describeItem(i, sceneParams(scene))}`).join("\n")}` : "The graph has no items yet.",
+        scene.items.length > 0 ? `Items:\n${scene.items.map((i) => `- ${describeItem(i, sceneParams(scene), scene)}`).join("\n")}` : "The graph has no items yet.",
         ...(problems.length > 0 ? [`These items cannot be drawn:\n${problems.map((p) => `- ${p}`).join("\n")}`] : []),
         `Scene:\n${JSON.stringify(scene)}`,
       ];

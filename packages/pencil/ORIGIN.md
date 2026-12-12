@@ -39,3 +39,8 @@ Step 4 (clean renderer):
 
 - `src/canvas-types.ts`: added `VectorContext2DLike` (`Context2DLike` plus
   path and stroke methods) for the clean vector renderer in `@bluegraph/sketch`.
+
+Step 16 (sections):
+
+- `src/canvas-types.ts`: `VectorContext2DLike.fill` takes an optional fill
+  rule (`"evenodd"` for sections with holes).

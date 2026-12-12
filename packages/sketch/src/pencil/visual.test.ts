@@ -238,6 +238,30 @@ const CASES: Case[] = [
       items: [{ id: "vase", kind: "revolution", expr: "2 + sin(1.5x)", from: "-3", to: "3", color: "#c0392b" }],
     },
   },
+  // A plane cut of a cube: the hexagon hatched across the cube's own hatching, firm on the faces in front, dashed behind.
+  {
+    name: "pencil-section-cut",
+    width: 360,
+    height: 320,
+    scene: {
+      dimension: "3d",
+      box: { xMin: -2, xMax: 2, yMin: -2, yMax: 2, zMin: -1, zMax: 3 },
+      items: [
+        { id: "cube", kind: "solid", shape: "cube", side: 2, color: "#1f5fbf", style: "hatch" },
+        { id: "hex", kind: "section", shape: "cut", of: "cube", equation: "x + y + z = 1", color: "#c0392b" },
+      ],
+    },
+  },
+  // A hyperbola: the plane cuts both halves of the cone; its outline along a ruler, the curve in 2D beside the picture.
+  {
+    name: "pencil-conic",
+    width: 480,
+    height: 400,
+    scene: {
+      dimension: "3d",
+      items: [{ id: "hyperbola", kind: "section", shape: "conic", tilt: 80, distance: 1, color: "#7d3c98" }],
+    },
+  },
 ];
 
 function sceneOf(input: SceneInput): Scene {

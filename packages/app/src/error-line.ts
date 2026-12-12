@@ -6,7 +6,7 @@ import { itemErrors, sceneParams, type ExpressionError, type FieldError, type It
 
 /** The first error to show for an item of `scene` (it may use the scene's parameters), or null. An empty field is not an error yet. */
 export function firstError(item: Item, scene: Pick<Scene, "items">): FieldError | null {
-  return itemErrors(item, sceneParams(scene)).find((e) => e.source.trim() !== "") ?? null;
+  return itemErrors(item, sceneParams(scene), scene.items).find((e) => e.source.trim() !== "") ?? null;
 }
 
 /** The parameter names of `scene`, as a key: expressions are read again when it changes (the values do not matter for errors). */
