@@ -3,7 +3,7 @@ import { createScene } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Look } from "./graph.js";
 import { mountLookControls, neatnessText } from "./look-controls.js";
-import { setNeatness, setPaper } from "./scene-edit.js";
+import { setGrid, setNeatness, setPaper } from "./scene-edit.js";
 import { SceneStore } from "./store.js";
 
 let container: HTMLElement;
@@ -55,6 +55,20 @@ describe("look controls", () => {
     slider.dispatchEvent(new Event("input"));
     expect(store.scene.neatness).toBe(0.25);
     expect(slider.getAttribute("aria-valuetext")).toBe("sketchy");
+  });
+
+  it("switches the grid off and on, in 2D and 3D", () => {
+    const grid = q<HTMLInputElement>(".look-grid");
+    for (const dimension of ["2d", "3d"] as const) {
+      store.set(createScene(dimension));
+      expect(grid.checked).toBe(true);
+      grid.click();
+      expect(store.scene.grid).toBe(false);
+      grid.click();
+      expect(store.scene.grid).toBe(true);
+    }
+    store.update((s) => setGrid(s, false));
+    expect(grid.checked).toBe(false);
   });
 
   it("follows changes made elsewhere", () => {

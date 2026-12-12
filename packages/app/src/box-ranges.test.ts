@@ -44,6 +44,18 @@ describe("box ranges", () => {
     expect(store.scene.box.yMin).toBe(-5);
   });
 
+  it("makes the axes equally long, so shapes keep their proportions", () => {
+    commit(field("x from"), "-4");
+    commit(field("x to"), "4");
+    commit(field("y from"), "-4");
+    commit(field("y to"), "4");
+    commit(field("z from"), "0");
+    commit(field("z to"), "2");
+    [...container.querySelectorAll("button")].find((b) => b.textContent === "Equal scales")!.click();
+    expect(store.scene.box).toEqual({ xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: -3, zMax: 5 });
+    expect(field("z from").value).toBe("-3");
+  });
+
   it("puts the camera back", () => {
     store.update((s) => ({ ...s, camera: { azimuth: 100, elevation: -40, zoom: 3 } }));
     [...container.querySelectorAll("button")].find((b) => b.textContent === "Reset camera")!.click();

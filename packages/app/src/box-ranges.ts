@@ -1,11 +1,12 @@
 /**
- * The box fields of a 3D graph (x, y and z from … to …) and "Reset camera".
+ * The box fields of a 3D graph (x, y and z from … to …), "Equal scales" and
+ * "Reset camera".
  * Like the 2D view fields: a field is applied when it is committed (Enter or
  * leaving it), and a value that cannot be used is explained below the
  * fields while the field goes back to the current box.
  */
 import { DEFAULT_CAMERA, type Box } from "@bluegraph/core";
-import { isUsableBox, setBox, setCamera } from "./scene-edit.js";
+import { equalBox, isUsableBox, setBox, setCamera } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
 
@@ -58,6 +59,10 @@ export function mountBoxRanges(container: HTMLElement, store: SceneStore): () =>
     grid.append(row);
   }
 
+  const heading = doc.createElement("h2");
+  heading.className = "panel-heading";
+  heading.textContent = "View";
+
   const message = doc.createElement("p");
   message.className = "range-error";
   message.hidden = true;
@@ -70,9 +75,17 @@ export function mountBoxRanges(container: HTMLElement, store: SceneStore): () =>
   reset.textContent = "Reset camera";
   reset.title = "Look at the box from the starting angle again";
   reset.addEventListener("click", () => store.update((s) => setCamera(s, { ...DEFAULT_CAMERA })));
-  buttons.append(reset);
+  const equal = doc.createElement("button");
+  equal.type = "button";
+  equal.textContent = "Equal scales";
+  equal.title = "Make the three axes equally long, so shapes are not stretched";
+  equal.addEventListener("click", () => {
+    setMessage(null);
+    store.update((s) => setBox(s, equalBox(s.box)));
+  });
+  buttons.append(equal, reset);
 
-  section.append(grid, message, buttons);
+  section.append(heading, grid, message, buttons);
   container.append(section);
 
   function setMessage(text: string | null, key?: Key): void {

@@ -383,8 +383,10 @@ select {
   display: none;
 }
 
+/* "x from" and "to" on a line each: side by side they are wider than the row. */
 .rg-range {
-  display: flex;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 6px;
 }
@@ -393,8 +395,8 @@ select {
   white-space: nowrap;
 }
 
-.rg-range-input {
-  width: 58px;
+.rg-range .rg-range-input {
+  width: 100%;
 }
 
 .rg-look {
@@ -423,6 +425,15 @@ select {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.panel-heading {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 
 .range-grid {
@@ -547,6 +558,13 @@ select {
   gap: 10px;
   color: var(--muted);
   font-size: 14px;
+}
+
+.look-grid {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 .look-paper {
@@ -732,7 +750,10 @@ select {
 /* --- analysis --- */
 
 .analysis {
-  margin: 8px 0;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
 }
 
 .analysis summary {

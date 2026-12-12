@@ -18,7 +18,7 @@ export function exampleScene(): Scene {
 export function example3dScene(): Scene {
   return parsed({
     dimension: "3d",
-    box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: -2, zMax: 2 },
+    box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: -4, zMax: 4 },
     items: [{ id: "waves", kind: "surface", expr: "sin(x) * cos(y)", color: "#1f5fbf" }],
   });
 }
