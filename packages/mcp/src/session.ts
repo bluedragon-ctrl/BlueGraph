@@ -29,6 +29,7 @@ import {
   newSection,
   newSolid,
   coneHalfAngle,
+  conicCurve,
   conicType,
   cutGeometry,
   cutTargetMesh,
@@ -149,7 +150,7 @@ function describeSection(item: SectionItem, params: Params, scene?: Pick<Scene, 
   if (item.shape === "conic") {
     const type = conicType(item);
     const side = 90 - coneHalfAngle(item);
-    const compare = Math.abs(item.tilt - side) < 1e-6 ? "as steep as" : item.tilt < side ? "less steep than" : "steeper than";
+    const compare = conicCurve(item) === "parabola" ? "as steep as" : item.tilt < side ? "less steep than" : "steeper than";
     return (
       `conic section: ${type === "two lines" ? "two lines" : `a${/^[aeiou]/.test(type) ? "n" : ""} ${type}`} ` +
       `(double cone with apex (${item.x}, ${item.y}, ${item.z}), height ${item.height} and radius ${item.radius} each way; ` +
@@ -160,7 +161,7 @@ function describeSection(item: SectionItem, params: Params, scene?: Pick<Scene, 
   const target = scene?.items.find((i) => i.id === item.of);
   if (!scene || !target || (target.kind !== "solid" && target.kind !== "revolution")) return `plane cut of ${item.of} by ${plane}`;
   const mesh = cutTargetMesh(target, scene.box, params);
-  const g = mesh ? cutGeometry(item, target, mesh, params) : null;
+  const g = mesh ? cutGeometry(item, target, mesh, params, scene.box) : null;
   if (!g || !g.ok) return `plane cut of ${item.of} by ${plane}`;
   const equation = item.points ? ` (${planeEquation(g.cut.plane)})` : "";
   if (g.cut.loops.length === 0) return `plane cut of ${item.of} by ${plane}${equation}: the plane misses the solid`;

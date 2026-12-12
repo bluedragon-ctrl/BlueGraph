@@ -12,6 +12,8 @@
  *   where its apex is, with the name of the curve.
  */
 import {
+  CONIC_CURVES,
+  conicCurve,
   conicTilt,
   conicType,
   cutGeometry,
@@ -23,10 +25,14 @@ import {
   planeThroughPoints,
   polygonName,
   sceneParams,
+  type Box,
+  type ConicCurve,
   type ConicSection,
   type CutSection,
+  type CutTarget,
   type Item,
   type ItemPatch,
+  type Params,
   type Point3,
   type Scene,
   type SectionItem,
@@ -132,8 +138,22 @@ export function cutText(item: CutSection, scene: Scene): string {
   const target = scene.items.find((i) => i.id === item.of);
   if (!target || (target.kind !== "solid" && target.kind !== "revolution")) return "";
   const params = sceneParams(scene);
-  const mesh = cutTargetMesh(target, scene.box, params);
-  const g = mesh ? cutGeometry(item, target, mesh, params) : null;
+  // Orbiting changes only the camera: the text is reused (an exact area takes some milliseconds).
+  const key = JSON.stringify([item, target, scene.box, params]);
+  const known = cutTexts.get(key);
+  if (known !== undefined) return known;
+  const text = cutTextOf(item, target, scene.box, params);
+  if (cutTexts.size >= CUT_TEXT_CACHE) cutTexts.delete(cutTexts.keys().next().value!);
+  cutTexts.set(key, text);
+  return text;
+}
+
+const cutTexts = new Map<string, string>();
+const CUT_TEXT_CACHE = 32;
+
+function cutTextOf(item: CutSection, target: CutTarget, box: Box, params: Params): string {
+  const mesh = cutTargetMesh(target, box, params);
+  const g = mesh ? cutGeometry(item, target, mesh, params, box) : null;
   if (!g || !g.ok) return "";
   if (g.cut.loops.length === 0) return "misses the solid";
   const shape = g.cut.corners !== null ? `${polygonName(g.cut.corners)}, ` : "";
@@ -305,7 +325,7 @@ export function mountSliceList(container: HTMLElement, store: SceneStore): () =>
 
 // --- conic sections ---------------------------------------------------------------------
 
-const CURVES = ["circle", "ellipse", "parabola", "hyperbola"] as const;
+const CURVES = CONIC_CURVES;
 
 export function mountConicList(container: HTMLElement, store: SceneStore): () => void {
   return mountItemList<ConicSection, ReturnType<typeof body>>(container, store, {
@@ -323,8 +343,7 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
       b.current = item;
       const type = conicType(item);
       // The preset that gives this tilt, if any.
-      const preset = CURVES.find((c) => Math.abs(conicTilt(item, c) - item.tilt) < 1e-9);
-      b.curve.value = preset ?? "";
+      b.curve.value = conicCurve(item) ?? "";
       b.curve.setAttribute("aria-label", `Conic section ${n}: curve`);
       b.type.textContent = type;
       for (const key of ["tilt", "distance", "height", "radius", "x", "y", "z"] as const) {
@@ -353,7 +372,7 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
     }
     curve.addEventListener("change", () => {
       const item = state.current;
-      if (item && curve.value !== "") edit({ tilt: conicTilt(item, curve.value as (typeof CURVES)[number]) });
+      if (item && curve.value !== "") edit({ tilt: conicTilt(item, curve.value as ConicCurve) });
     });
     const type = el(doc, "span", "rv-volume");
     type.setAttribute("aria-live", "polite");

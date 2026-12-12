@@ -15,8 +15,8 @@
  */
 import { compileWith, evaluateConstant, type ExpressionError, type Params } from "./expression.js";
 import { equationExpression, marchingSquares } from "./curves.js";
-import { clipPolylineToBox, clipSolidMesh, solidMesh, type SolidMesh } from "./solids.js";
-import { revolutionGeometry, revolutionInside, revolutionMesh, revolutionSilhouette, type AxisFrame, type ProfilePoint, type RevolutionShape } from "./revolution.js";
+import { clipPolylineToBox, clipSolidMesh, solidContains, solidMesh, type SolidMesh } from "./solids.js";
+import { revolutionContains, revolutionGeometry, revolutionInside, revolutionMesh, revolutionSilhouette, type AxisFrame, type ProfilePoint, type RevolutionShape } from "./revolution.js";
 import { compileSurface, cross, dot, normalizeVector, type Vec3 } from "./space.js";
 import type { Box, ConicSection, CutSection, Item, Point3, SectionItem, SliceAxis, SliceSection } from "./scene.js";
 import type { Vec2 } from "./view.js";
@@ -339,13 +339,91 @@ export function cutTargetMesh(target: CutTarget, box: Box, params: Params = {}):
   return g.ok ? clipSolidMesh(g.mesh, box, revolutionInside(g.shape)) : null;
 }
 
-/** The plane, section loops and area of a plane cut, given its target's mesh. */
-export function cutGeometry(item: CutSection, target: CutTarget, mesh: SolidMesh, params: Params = {}): { ok: true; cut: CutGeometry } | { ok: false; field: SectionField; error: ExpressionError } {
+/**
+ * The plane, section loops and area of a plane cut, given its target's mesh
+ * (cut to `box`, if one is given). The loops follow the mesh, but the area
+ * of a round solid is worked out on its exact surface: a 48-sided rim would
+ * make a circle's area about 0.3 % too small, which shows in the third digit.
+ */
+export function cutGeometry(item: CutSection, target: CutTarget, mesh: SolidMesh, params: Params = {}, box?: Box): { ok: true; cut: CutGeometry } | { ok: false; field: SectionField; error: ExpressionError } {
   const p = cutPlane(item, params);
   if (!p.ok) return p;
   const loops = planeSection(mesh, p.plane);
   const flat = target.kind === "solid" && ["cube", "cuboid", "prism", "pyramid"].includes(target.shape);
-  return { ok: true, cut: { plane: p.plane, loops, area: sectionArea(loops, p.plane), corners: flat && loops.length === 1 ? loops[0]!.length : null } };
+  const contains = target.kind === "solid" ? solidContains(target) : revolutionContains(target, params);
+  const inside = contains && box ? (q: Vec3) => inBox(box, q) && contains(q) : contains;
+  const area = inside && loops.length > 0 ? exactSectionArea(loops, p.plane, inside, meshSize(mesh)) : sectionArea(loops, p.plane);
+  return { ok: true, cut: { plane: p.plane, loops, area, corners: flat && loops.length === 1 ? loops[0]!.length : null } };
+}
+
+function inBox(box: Box, [x, y, z]: Vec3): boolean {
+  return x >= box.xMin && x <= box.xMax && y >= box.yMin && y <= box.yMax && z >= box.zMin && z <= box.zMax;
+}
+
+/** The longest side of the mesh's bounding box. */
+function meshSize(mesh: SolidMesh): number {
+  let size = 0;
+  for (const axis of [0, 1, 2] as const) {
+    const values = mesh.vertices.map((v) => v[axis]);
+    size = Math.max(size, Math.max(...values) - Math.min(...values));
+  }
+  return size;
+}
+
+/** Longest step along a section's outline, as a share of the solid's size, when it is fitted to the exact surface. */
+const FIT_STEP = 1 / 600;
+/** How far (as a share of the solid's size) a point of the mesh's section may be from the exact one, and the samples that look for it on each side. */
+const FIT_REACH = 0.02;
+const FIT_SAMPLES = 8;
+const FIT_HALVINGS = 40;
+
+/**
+ * The area of a section of a round solid: the mesh's loops, more finely
+ * divided, with every point moved across the outline (within the plane) to
+ * where `inside` changes, then measured as `sectionArea` does. Points on flat
+ * parts (caps, the walls of the box) stay where they are.
+ */
+export function exactSectionArea(loops: readonly Loop[], plane: Plane, inside: (p: Vec3) => boolean, size: number): number {
+  const step = Math.max(size * FIT_STEP, 1e-12);
+  const reach = size * FIT_REACH;
+  const fitted = loops.map((loop) => {
+    const out: Vec3[] = [];
+    for (let k = 0; k < loop.length; k++) {
+      const a = loop[k]!;
+      const b = loop[(k + 1) % loop.length]!;
+      const edge: Vec3 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const across = normalizeVector(cross(plane.normal, edge));
+      const pieces = Math.min(64, Math.max(1, Math.ceil(Math.hypot(...edge) / step)));
+      for (let j = 0; j < pieces; j++) {
+        const t = j / pieces;
+        out.push(toBoundary([a[0] + edge[0] * t, a[1] + edge[1] * t, a[2] + edge[2] * t], across, inside, reach));
+      }
+    }
+    return out;
+  });
+  return sectionArea(fitted, plane);
+}
+
+/** The point nearest `q` along `dir` (within `reach` either way) where `inside` changes; `q` itself if it does not change there. */
+function toBoundary(q: Vec3, dir: Vec3, inside: (p: Vec3) => boolean, reach: number): Vec3 {
+  const at = (t: number): Vec3 => [q[0] + dir[0] * t, q[1] + dir[1] * t, q[2] + dir[2] * t];
+  const ts = Array.from({ length: 2 * FIT_SAMPLES + 1 }, (_, i) => (reach * (i - FIT_SAMPLES)) / FIT_SAMPLES);
+  const states = ts.map((t) => inside(at(t)));
+  let best: [number, number] | null = null;
+  for (let i = 0; i + 1 < ts.length; i++) {
+    if (states[i] === states[i + 1]) continue;
+    const nearness = Math.min(Math.abs(ts[i]!), Math.abs(ts[i + 1]!));
+    if (!best || nearness < Math.min(Math.abs(best[0]), Math.abs(best[1]))) best = [ts[i]!, ts[i + 1]!];
+  }
+  if (!best) return q;
+  let [lo, hi] = best;
+  const loInside = inside(at(lo));
+  for (let i = 0; i < FIT_HALVINGS; i++) {
+    const mid = (lo + hi) / 2;
+    if (inside(at(mid)) === loInside) lo = mid;
+    else hi = mid;
+  }
+  return at((lo + hi) / 2);
 }
 
 // --- slices of surfaces -------------------------------------------------------------
@@ -451,8 +529,18 @@ export function coneHalfAngle(item: Pick<ConicSection, "radius" | "height">): nu
   return (Math.atan2(item.radius, item.height) * 180) / Math.PI;
 }
 
-/** Degrees by which a tilt may miss the parabola's and still count as it. */
-const PARABOLA_TOLERANCE = 1e-6;
+/**
+ * Degrees by which a tilt may miss the parabola's and still count as it (and
+ * be drawn as exactly it): the parabola's tilt is seldom a round number, so
+ * a typed 63.43° or 63.4° for 63.4349…° means the parabola.
+ */
+export const PARABOLA_TOLERANCE = 0.05;
+
+/** The tilt the plane of a conic is drawn with: the item's, or the parabola's exactly when it is that close to it. */
+export function conicPlaneTilt(item: Pick<ConicSection, "radius" | "height" | "tilt">): number {
+  const critical = 90 - coneHalfAngle(item);
+  return Math.abs(item.tilt - critical) <= PARABOLA_TOLERANCE ? critical : item.tilt;
+}
 
 /** The curve the plane cuts from the (endless) double cone. */
 export function conicType(item: Pick<ConicSection, "radius" | "height" | "tilt" | "distance">): ConicType {
@@ -464,8 +552,18 @@ export function conicType(item: Pick<ConicSection, "radius" | "height" | "tilt" 
   return item.tilt === 0 ? "circle" : "ellipse";
 }
 
+/** The curve whose tilt (see `conicTilt`) the item has, or null for a tilt set by hand. */
+export function conicCurve(item: Pick<ConicSection, "radius" | "height" | "tilt">): ConicCurve | null {
+  if (Math.abs(item.tilt - conicTilt(item, "parabola")) <= PARABOLA_TOLERANCE) return "parabola";
+  return CONIC_CURVES.find((c) => c !== "parabola" && Math.abs(conicTilt(item, c) - item.tilt) < 1e-9) ?? null;
+}
+
+/** The curves a conic's tilt can be chosen by. */
+export const CONIC_CURVES = ["circle", "ellipse", "parabola", "hyperbola"] as const;
+export type ConicCurve = (typeof CONIC_CURVES)[number];
+
 /** The tilt that gives a curve of the kind asked for: 0 for a circle, half-way to the parabola for an ellipse, the side's slope for a parabola, half-way to upright for a hyperbola. */
-export function conicTilt(item: Pick<ConicSection, "radius" | "height">, type: "circle" | "ellipse" | "parabola" | "hyperbola"): number {
+export function conicTilt(item: Pick<ConicSection, "radius" | "height">, type: ConicCurve): number {
   const critical = 90 - coneHalfAngle(item);
   const round = (v: number) => Math.round(v * 10) / 10;
   if (type === "circle") return 0;
@@ -502,7 +600,7 @@ const CONIC_SAMPLES = 96;
 
 /** The frame of the conic's plane. */
 export function conicFrame(item: ConicSection): ConicFrame {
-  const t = (item.tilt * Math.PI) / 180;
+  const t = (conicPlaneTilt(item) * Math.PI) / 180;
   // The plane falls towards +x; (u, v, normal) is right-handed.
   const u: Vec3 = [Math.cos(t), 0, -Math.sin(t)];
   const v: Vec3 = [0, 1, 0];
@@ -554,7 +652,7 @@ export function conicCone(item: ConicSection): { shape: RevolutionShape; apex: V
  */
 export function conicGeometry(item: ConicSection): ConicGeometry {
   const frame = conicFrame(item);
-  const t = (item.tilt * Math.PI) / 180;
+  const t = (conicPlaneTilt(item) * Math.PI) / 180;
   const [sin, cos] = [Math.sin(t), Math.cos(t)];
   const k = item.radius / item.height;
   const d = item.distance;
