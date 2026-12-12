@@ -4,8 +4,9 @@
  * turns around, whether the generating curve and the axis are shown, and the
  * volume. Rows work as in curve-lists.ts.
  */
-import { formatValue, newRevolution, revolutionVolume, sceneParams, type Item, type RevolutionAxis, type RevolutionItem } from "@bluegraph/core";
+import { formatValue, newRevolution, revolutionVolume, sceneParams, type CleanStyle, type Item, type RevolutionAxis, type RevolutionItem } from "@bluegraph/core";
 import { checkRow, setValue } from "./annotation-lists.js";
+import { cleanStyleField } from "./clean-style.js";
 import { el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
 import type { SceneStore } from "./store.js";
 
@@ -32,6 +33,8 @@ export function mountRevolutionList(container: HTMLElement, store: SceneStore): 
       b.from.setAttribute("aria-label", `Solid of revolution ${n}: x from`);
       b.to.setAttribute("aria-label", `Solid of revolution ${n}: x to`);
       b.axis.value = item.axis;
+      b.style.select.value = item.clean ?? "shaded";
+      b.style.select.setAttribute("aria-label", `Solid of revolution ${n}: style`);
       b.axis.setAttribute("aria-label", `Solid of revolution ${n}: axis`);
       b.curve.checked = item.curve;
       b.curve.setAttribute("aria-label", `Solid of revolution ${n}: show the curve and the axis`);
@@ -46,7 +49,7 @@ export function mountRevolutionList(container: HTMLElement, store: SceneStore): 
     },
   });
 
-  function body(doc: Document, id: string, edit: (patch: { expr?: string; from?: string; to?: string; axis?: RevolutionAxis; curve?: boolean }) => void) {
+  function body(doc: Document, id: string, edit: (patch: { expr?: string; from?: string; to?: string; axis?: RevolutionAxis; curve?: boolean; clean?: CleanStyle }) => void) {
     const error = errorLine(doc, `rv-error-${id}`);
     const expr = expressionInput(doc, "e.g. sqrt(x)", (v) => edit({ expr: v }));
     const from = expressionInput(doc, "0", (v) => edit({ from: v }));
@@ -76,7 +79,8 @@ export function mountRevolutionList(container: HTMLElement, store: SceneStore): 
     options.append(axis, curveBox, volume);
 
     const main = el(doc, "div", "fn-main an-main");
-    main.append(prefixedField(doc, "y =", expr), range, options, error);
-    return { main, focus: expr, expr, from, to, axis, curve, volume, error, fields: { expr, from, to } as Record<string, HTMLInputElement>, checked: null as string | null, volumeKey: null as string | null };
+    const style = cleanStyleField(doc, (clean) => edit({ clean }));
+    main.append(prefixedField(doc, "y =", expr), range, options, style.box, error);
+    return { main, focus: expr, style, expr, from, to, axis, curve, volume, error, fields: { expr, from, to } as Record<string, HTMLInputElement>, checked: null as string | null, volumeKey: null as string | null };
   }
 }

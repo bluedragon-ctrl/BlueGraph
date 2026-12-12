@@ -108,6 +108,13 @@ export const FunctionItemSchema = z
  */
 export const ShadingStyleSchema = z.enum(["hatch", "crosshatch", "smudge"]);
 
+/**
+ * How the clean look draws a surface or a solid: lit and filled, without
+ * lines on it, as a wire frame, see-through, or coloured by height (z).
+ */
+export const CLEAN_STYLES = ["shaded", "smooth", "wireframe", "transparent", "height"] as const;
+export const CleanStyleSchema = z.enum(CLEAN_STYLES);
+
 const regionFields = {
   id: z.string().min(1),
   kind: z.literal("region"),
@@ -287,6 +294,8 @@ export const SurfaceItemSchema = z
     color: ColorSchema.default("#1f5fbf"),
     /** How the pencil look shades it: lines in one direction, crossing layers where darker, or a smudged tone. */
     style: ShadingStyleSchema.default("crosshatch"),
+    /** How the clean look draws it; left out means shaded. */
+    clean: CleanStyleSchema.optional(),
     visible: z.boolean().default(true),
   })
   .strict();
@@ -324,6 +333,8 @@ export const SolidItemSchema = z
     labels: z.boolean().default(true),
     color: ColorSchema.default("#1f5fbf"),
     style: ShadingStyleSchema.default("crosshatch"),
+    /** How the clean look draws it; left out means shaded. */
+    clean: CleanStyleSchema.optional(),
     visible: z.boolean().default(true),
   })
   .strict();
@@ -349,6 +360,8 @@ export const RevolutionItemSchema = z
     curve: z.boolean().default(true),
     color: ColorSchema.default("#1f5fbf"),
     style: ShadingStyleSchema.default("crosshatch"),
+    /** How the clean look draws it; left out means shaded. */
+    clean: CleanStyleSchema.optional(),
     visible: z.boolean().default(true),
   })
   .strict();
@@ -528,6 +541,7 @@ export type Paper = z.infer<typeof PaperSchema>;
 export type Domain = z.infer<typeof DomainSchema>;
 export type FunctionItem = z.infer<typeof FunctionItemSchema>;
 export type ShadingStyle = z.infer<typeof ShadingStyleSchema>;
+export type CleanStyle = z.infer<typeof CleanStyleSchema>;
 export type BetweenRegion = z.infer<typeof BetweenRegionSchema>;
 export type InequalityRegion = z.infer<typeof InequalityRegionSchema>;
 export type RegionItem = z.infer<typeof RegionItemSchema>;

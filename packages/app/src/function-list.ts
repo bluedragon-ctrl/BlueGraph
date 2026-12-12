@@ -5,6 +5,7 @@
  * the faulty part of the text marked. The list itself comes from item-list.ts.
  */
 import { newFunction, newSurface, type FunctionItem, type Item, type Scene, type SurfaceItem } from "@bluegraph/core";
+import { cleanStyleField } from "./clean-style.js";
 import { fillErrorLine, firstError, parameterKey } from "./error-line.js";
 import { el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
 import type { SceneStore } from "./store.js";
@@ -42,12 +43,19 @@ function mountExpressionList<T extends FunctionItem | SurfaceItem>(container: HT
       expr.setAttribute("aria-describedby", error.id);
       const main = el(doc, "div", "fn-main");
       main.append(prefixedField(doc, config.prefix, expr), error);
+      // Only surfaces have styles; a function is just a line.
+      const style = config.kind === "surface" ? cleanStyleField(doc, (clean) => edit({ clean })) : null;
+      if (style) main.append(style.box);
       // `checked`: the expression the error line was computed for.
-      return { main, focus: expr, expr, error, checked: null as string | null };
+      return { main, focus: expr, expr, error, style, checked: null as string | null };
     },
     update(body, item, n, li, scene) {
       if (body.expr.value !== item.expr) body.expr.value = item.expr;
       body.expr.setAttribute("aria-label", `${capital} ${n}`);
+      if (body.style && item.kind === "surface") {
+        body.style.select.value = item.clean ?? "shaded";
+        body.style.select.setAttribute("aria-label", `Style of ${config.noun} ${n}`);
+      }
       const key = `${item.expr}\n${parameterKey(scene)}`;
       if (body.checked === key) return;
       body.checked = key;
