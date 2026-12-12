@@ -24,14 +24,17 @@ Functions: ${EXPRESSION_FUNCTIONS.join(", ")}.
 Functions are written as the right-hand side of y = ..., e.g. "x^2 - 3". A leading "y =" is accepted.
 
 Regions: "between" shades the area between f and g (whichever is on top; g defaults to 0, so it is the area under f);
-use domain {min, max} for the x-range ("from x = 0 to x = 2"). An inequality region shades y > 2x + 1,
+use domain {min, max} for the x-range ("from x = 0 to x = 2"); its ends may be expressions in the parameters ("from 0 to a").
+Instead of writing a graph out again, name a function that is already on the graph by its id: fId and gId for regions,
+fId for tangents. The region or tangent then follows the function when it changes and stays inside its domain. An inequality region shades y > 2x + 1,
 y <= sin(x) or x^2 < y <= x + 2 and draws its boundary dashed where strict. To shade the area enclosed by two
 curves, use their intersections as the domain.
 
 Parameters: add_parameter makes a one-letter number (a, b, k, ...) that expressions can use, such as "a*x^2 + b".
 Add the parameter first, then the functions that use it; the student gets a slider, and update_item with a new value
 redraws every graph that uses it. Points (add_point; coordinates may use parameters), handwritten labels (add_label),
-and tangents (add_tangent: the tangent line of y = f at x = at) annotate the graph. analyze lists zeros, local maxima
+and tangents (add_tangent: the tangent line of a function at x = at; give fId, the function's id, and at, which may use a parameter
+so a slider moves the tangent along the graph) annotate the graph. analyze lists zeros, local maxima
 and minima, y-intercepts and intersections of the visible functions, so you can explain them and mark them with add_point.
 
 Other curves: add_implicit for an equation in x and y ("x^2 + y^2 = 25", "y^2 = x^3 - x"; marching squares, so any equation works),
@@ -61,8 +64,8 @@ Colours are #rrggbb. Regions drawn from an existing function take its colour unl
 
 const DomainInput = z
   .object({
-    min: z.number().optional().describe("Left end of the x-range (open if left out)."),
-    max: z.number().optional().describe("Right end of the x-range (open if left out)."),
+    min: z.union([z.number(), z.string()]).optional().describe('Left end of the x-range (open if left out): a number or an expression in the parameters, e.g. "a".'),
+    max: z.union([z.number(), z.string()]).optional().describe('Right end of the x-range (open if left out): a number or an expression in the parameters, e.g. "a".'),
   })
   .describe("Limit to min ≤ x ≤ max.");
 
@@ -171,10 +174,14 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     {
       title: "Add shaded region",
       description:
-        "Shades a region with coloured pencil: the area between the graphs f and g (give f, and g unless it is the x-axis), " +
-        "or the points satisfying an inequality in y (give inequality). Limit it to an x-range with domain. " +
-        'Examples: area under x^2 from 0 to 2: f="x^2", domain {min: 0, max: 2}. Between x^2 and x+2: f="x+2", g="x^2", domain {min: -1, max: 2}. Inequality: "y > 2x + 1".',
+        "Shades a region with coloured pencil: the area between two graphs (each either a function already on the graph, by id: fId and gId, " +
+        "or an expression: f and g; the second one defaults to the x-axis), or the points satisfying an inequality in y (give inequality). " +
+        "Limit it to an x-range with domain; its ends may use parameters. " +
+        'Examples: area under f1 from 0 to 2: fId="f1", domain {min: 0, max: 2}. Between f1 and f2: fId="f1", gId="f2", domain {min: -1, max: 2}. ' +
+        'Area under x^2 from 0 to a: f="x^2", domain {min: 0, max: "a"}. Inequality: "y > 2x + 1".',
       inputSchema: {
+        fId: z.string().optional().describe("The id of a function on the graph that is one boundary (instead of f)."),
+        gId: z.string().optional().describe("The id of a function on the graph that is the other boundary (instead of g)."),
         f: z.string().optional().describe("One boundary graph, as the right-hand side of y = ..."),
         g: z.string().optional().describe('The other boundary graph (default "0", the x-axis).'),
         inequality: z.string().optional().describe('Instead of f and g: an inequality in y, e.g. "y > 2x + 1" or "x^2 < y <= x + 2".'),
@@ -398,11 +405,13 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     {
       title: "Add tangent",
       description:
-        "Draws the tangent line of the graph y = f(x) at x = at, with a dot at the point of tangency. " +
-        "f defaults to the last function; at may be an expression in the parameters.",
+        "Draws the tangent line of a graph at x = at, with a dot at the point of tangency. " +
+        "Name a function that is on the graph by its id (fId), or give the graph as an expression (f); the default is the last function. " +
+        'at may be an expression in the parameters: with at = "a" the slider of a moves the tangent along the graph.',
       inputSchema: {
-        f: z.string().optional().describe('The graph, as the right-hand side of y = ..., e.g. "x^2" (default: the last function).'),
-        at: z.union([z.number(), z.string()]).optional().describe("x of the point of tangency (default 0)."),
+        fId: z.string().optional().describe('The id of the function to touch, e.g. "f1" (default: the last function).'),
+        f: z.string().optional().describe('Instead of fId: the graph, as the right-hand side of y = ..., e.g. "x^2".'),
+        at: z.union([z.number(), z.string()]).optional().describe('x of the point of tangency: a number or an expression in the parameters, e.g. 1 or "a" (default 0).'),
         id: z.string().min(1).optional().describe("A name for the item (default t1, t2, ...)."),
         color: z.string().optional().describe("Pencil colour as #rrggbb (default: the colour of the function)."),
       },
@@ -433,10 +442,11 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
       title: "Update item",
       description:
         "Changes some fields of an item; the others stay. Functions have expr, color, visible, domain; " +
-        "regions have f, g, inequality, color, visible, style, tone, angle, domain. domain: null removes the x-range. " +
+        "regions have f, g, fId, gId, inequality, color, visible, style, tone, angle, domain. domain: null removes the x-range. " +
+        "A region's or tangent's graph is an expression (f, g) or a function by id (fId, gId); giving one drops the other. " +
         "Giving a between-region an inequality (or an inequality region f) changes its kind. " +
         "Parameters have name, value, min, max, step (set value to move the slider); points x, y, label (null removes it), color, visible; " +
-        "labels x, y, text, color, visible; tangents f, at, color, visible; implicit curves equation, color, visible; " +
+        "labels x, y, text, color, visible; tangents fId, f, at, color, visible; implicit curves equation, color, visible; " +
         "parametric curves x, y, tMin, tMax, color, visible; polar curves r, tMin, tMax, color, visible; surfaces expr, color, style, visible; solids shape, x, y, z, side, width, depth, height, radius, sides, labels, color, style, visible; " +
         "solids of revolution expr, from, to, axis, curve, color, style, visible; " +
         "sections: cuts of, equation, points (giving one drops the other), color, style, visible; slices of, axis, at, plane, color, style, visible; " +
@@ -446,6 +456,8 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
         expr: z.string().optional(),
         f: z.string().optional(),
         g: z.string().optional(),
+        fId: z.string().optional().describe("Tangent, region: the id of the function that is the (first) graph."),
+        gId: z.string().optional().describe("Region: the id of the function that is the second graph."),
         inequality: z.string().optional(),
         equation: z.string().optional(),
         r: z.string().optional(),
@@ -495,7 +507,7 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
     "remove_item",
     {
       title: "Remove item",
-      description: "Removes an item (function, region, curve, parameter, point, label, tangent, surface, solid, solid of revolution or section) by id. A parameter that expressions still use, or a solid or surface that a section is of, cannot be removed.",
+      description: "Removes an item (function, region, curve, parameter, point, label, tangent, surface, solid, solid of revolution or section) by id. A parameter that expressions still use, a function that a tangent or region names by id, or a solid or surface that a section is of, cannot be removed.",
       inputSchema: { id: z.string() },
       annotations: { destructiveHint: true },
     },
@@ -509,10 +521,10 @@ export function createServer(session: GraphSession = new GraphSession(), liveUrl
       description:
         "Replaces the whole scene with a scene document (the JSON get_graph returns; defaults may be left out). " +
         'Example: {"view": {"xMin": -5, "xMax": 5, "yMin": -2, "yMax": 6}, "items": [{"id": "f1", "kind": "function", "expr": "x^2"}, ' +
-        '{"id": "r1", "kind": "region", "shape": "between", "f": "x^2", "g": "0", "domain": {"min": 0, "max": 2}}]}. ' +
-        'Regions: shape "between" with f and g, or shape "inequality" with inequality; optional color, style, tone, angle, domain, visible. ' +
+        '{"id": "r1", "kind": "region", "shape": "between", "fId": "f1", "domain": {"min": 0, "max": 2}}]}. ' +
+        'Regions: shape "between" with fId and gId (ids of functions) or f and g (expressions), or shape "inequality" with inequality; optional color, style, tone, angle, domain (ends may be expressions such as "a"), visible. ' +
         'Other items: {"kind": "parameter", "id": "a", "name": "a", "value": 2, "min": -5, "max": 5, "step": 0.1}, {"kind": "point", "id": "pt1", "x": "1", "y": "a", "label": "A"}, ' +
-        '{"kind": "label", "id": "l1", "x": 1, "y": 2, "text": "hello"}, {"kind": "tangent", "id": "t1", "f": "x^2", "at": "1"}, {"kind": "implicit", "id": "c1", "equation": "x^2 + y^2 = 25"}, {"kind": "parametric", "id": "c2", "x": "cos(t)", "y": "sin(t)", "tMin": "0", "tMax": "2*pi"}, {"kind": "polar", "id": "c3", "r": "1 + cos(theta)"}. Put parameters before the items that use them. ' +
+        '{"kind": "label", "id": "l1", "x": 1, "y": 2, "text": "hello"}, {"kind": "tangent", "id": "t1", "fId": "f1", "at": "a"} (or "f": "x^2" instead of fId), {"kind": "implicit", "id": "c1", "equation": "x^2 + y^2 = 25"}, {"kind": "parametric", "id": "c2", "x": "cos(t)", "y": "sin(t)", "tMin": "0", "tMax": "2*pi"}, {"kind": "polar", "id": "c3", "r": "1 + cos(theta)"}. Put parameters before the items that use them. ' +
         '3D: {"dimension": "3d", "box": {"xMin": -3, "xMax": 3, "yMin": -3, "yMax": 3, "zMin": -2, "zMax": 2}, "camera": {"azimuth": 30, "elevation": 25, "zoom": 1}, "items": [{"kind": "surface", "id": "s1", "expr": "x^2 - y^2"}]}. ' +
         'Sections: {"kind": "section", "shape": "cut", "id": "sec1", "of": "b1", "equation": "x + y + z = 3"} (or "points": [[1, 0, 0], [0, 1, 0], [0, 0, 1]]), ' +
         '{"kind": "section", "shape": "slice", "id": "sec2", "of": "s1", "axis": "z", "at": "-1, 0, 1"}, {"kind": "section", "shape": "conic", "id": "sec3", "tilt": 30, "distance": 1.5}.',

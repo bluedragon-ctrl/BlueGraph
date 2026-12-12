@@ -2,9 +2,12 @@
  * Lists for the annotations: points, tangents and handwritten labels. Each is
  * a row list as in item-list.ts. Coordinates of points and the place of a
  * tangent are expressions, so they may use parameters; errors show inline.
+ * A tangent touches one of the scene's functions (picked from a list) or a
+ * typed expression.
  */
-import { newLabel, newPoint, newTangent, type Item, type LabelItem, type PointItem, type Scene, type TangentItem } from "@bluegraph/core";
-import { fillErrorLine, firstError, parameterKey } from "./error-line.js";
+import { newLabel, newPoint, newTangent, type Item, type ItemPatch, type LabelItem, type PointItem, type Scene, type TangentItem } from "@bluegraph/core";
+import { fillErrorLine, firstError } from "./error-line.js";
+import { fillGraphPicker, graphPicker, graphsKey } from "./graph-picker.js";
 import { blurOnEnter, el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
@@ -25,8 +28,8 @@ export function setValue(input: HTMLInputElement, value: string): void {
 }
 
 /** Shows or clears the error line of a row; `key` skips the work when nothing relevant changed. */
-export function checkRow(body: { error: HTMLElement; checked: string | null; fields: Record<string, HTMLInputElement> }, li: HTMLLIElement, item: Item, scene: Scene): void {
-  const key = JSON.stringify([item, parameterKey(scene)]);
+export function checkRow(body: { error: HTMLElement; checked: string | null; fields: Record<string, HTMLElement> }, li: HTMLLIElement, item: Item, scene: Scene): void {
+  const key = JSON.stringify([item, graphsKey(scene)]);
   if (body.checked === key) return;
   body.checked = key;
   const problem = firstError(item, scene);
@@ -81,25 +84,36 @@ export function mountTangentList(container: HTMLElement, store: SceneStore): () 
     noun: "tangent",
     items: (scene) => scene.items.filter((i: Item): i is TangentItem => i.kind === "tangent"),
     create: (scene) => newTangent(scene),
-    build: (doc, id, edit) => tangentBody(doc, id, edit),
+    build: (doc, id, edit) => tangentBody(doc, id, edit, store),
     update(body, item, n, li, scene) {
-      setValue(body.f, item.f);
+      fillGraphPicker(body.graph, scene, item.fId, item.f);
       setValue(body.at, item.at);
-      body.f.setAttribute("aria-label", `Tangent ${n}: function`);
+      body.graph.select.setAttribute("aria-label", `Tangent ${n}: function`);
+      body.graph.input.setAttribute("aria-label", `Tangent ${n}: expression`);
       body.at.setAttribute("aria-label", `Tangent ${n}: at x`);
       checkRow(body, li, item, scene);
     },
   });
 }
 
-function tangentBody(doc: Document, id: string, edit: (patch: { f?: string; at?: string }) => void) {
-  const f = expressionInput(doc, "e.g. x^2", (v) => edit({ f: v }));
-  const at = expressionInput(doc, "e.g. 1", (v) => edit({ at: v }));
+function tangentBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, store: SceneStore) {
+  const graph = graphPicker(doc, {
+    slot: "f",
+    prefix: "tangent of",
+    placeholder: "e.g. x^2",
+    scene: () => store.scene,
+    current: () => {
+      const item = store.scene.items.find((i): i is TangentItem => i.id === id && i.kind === "tangent");
+      return { id: item?.fId, expr: item?.f ?? "" };
+    },
+    edit,
+  });
+  const at = expressionInput(doc, "e.g. 1, or a parameter such as a", (v) => edit({ at: v }));
   const error = errorLine(doc, `an-error-${id}`);
-  for (const i of [f, at]) i.setAttribute("aria-describedby", error.id);
+  for (const i of [graph.select, graph.input, at]) i.setAttribute("aria-describedby", error.id);
   const main = el(doc, "div", "fn-main an-main");
-  main.append(prefixedField(doc, "tangent of y =", f), prefixedField(doc, "at x =", at), error);
-  return { main, focus: f, f, at, error, fields: { f, at } as Record<string, HTMLInputElement>, checked: null as string | null };
+  main.append(graph.box, prefixedField(doc, "at x =", at), error);
+  return { main, focus: graph.select as HTMLElement, graph, at, error, fields: { f: graph.input, fId: graph.select, at } as Record<string, HTMLElement>, checked: null as string | null };
 }
 
 export function mountLabelList(container: HTMLElement, store: SceneStore): () => void {

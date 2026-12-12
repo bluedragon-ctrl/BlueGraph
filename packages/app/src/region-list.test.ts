@@ -63,8 +63,10 @@ describe("shading list", () => {
     );
     expect(rows().map((r) => r.dataset.id)).toEqual(["a", "b"]);
     expect(byLabel<HTMLSelectElement>("Kind of shading 1").value).toBe("between");
-    expect(byLabel<HTMLInputElement>("Shading 1: first graph").value).toBe("x^2");
-    expect(byLabel<HTMLInputElement>("Shading 1: second graph").value).toBe("0");
+    expect(byLabel<HTMLSelectElement>("Shading 1: first graph").value).toBe("expr");
+    expect(byLabel<HTMLInputElement>("Shading 1: first graph, expression").value).toBe("x^2");
+    expect(byLabel<HTMLSelectElement>("Shading 1: second graph").value).toBe("axis");
+    expect(byLabel<HTMLInputElement>("Shading 1: second graph, expression").closest<HTMLElement>(".gp-field")!.hidden).toBe(true);
     expect(byLabel<HTMLInputElement>("Shading 1: x from").value).toBe("0");
     expect(byLabel<HTMLInputElement>("Shading 1: x to").value).toBe("2");
     expect(byLabel<HTMLSelectElement>("Style of shading 1").value).toBe("crosshatch");
@@ -81,20 +83,62 @@ describe("shading list", () => {
     mount(scene([PARABOLA]));
     addButton().click();
     expect(regions()).toHaveLength(1);
-    expect(regions()[0]).toMatchObject({ id: "r1", shape: "between", f: "x^2", g: "0", color: "#2e8b57" });
+    expect(regions()[0]).toMatchObject({ id: "r1", shape: "between", fId: "p", g: "0", color: "#2e8b57" });
+    expect(byLabel<HTMLSelectElement>("Shading 1: first graph").value).toBe("id:p");
     expect(document.activeElement).toBe(byLabel("Shading 1: first graph"));
   });
 
   it("edits the graphs, the style and the tone", () => {
     mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
-    const f = byLabel<HTMLInputElement>("Shading 1: first graph");
+    const f = byLabel<HTMLInputElement>("Shading 1: first graph, expression");
     f.focus();
     type(f, "x^2");
-    type(byLabel<HTMLInputElement>("Shading 1: second graph"), "x + 2");
+    choose(byLabel<HTMLSelectElement>("Shading 1: second graph"), "expr");
+    type(byLabel<HTMLInputElement>("Shading 1: second graph, expression"), "x + 2");
     choose(byLabel<HTMLSelectElement>("Style of shading 1"), "smudge");
     type(byLabel<HTMLInputElement>("Tone of shading 1"), "0.3");
     expect(regions()[0]).toMatchObject({ f: "x^2", g: "x + 2", style: "smudge", tone: 0.3 });
-    expect(byLabel("Shading 1: first graph")).toBe(f);
+    expect(byLabel("Shading 1: first graph, expression")).toBe(f);
+  });
+
+  it("shades between functions picked from the list, and follows them", () => {
+    mount(scene([PARABOLA, { id: "q", kind: "function", expr: "x + 2" }, { id: "a", kind: "region", shape: "between", f: "x" }]));
+    const first = byLabel<HTMLSelectElement>("Shading 1: first graph");
+    expect([...first.options].map((o) => o.textContent)).toEqual(["p: y = x^2", "q: y = x + 2", "expression…"]);
+    const second = byLabel<HTMLSelectElement>("Shading 1: second graph");
+    expect([...second.options].map((o) => o.value)).toEqual(["axis", "id:p", "id:q", "expr"]);
+    choose(first, "id:q");
+    choose(second, "id:p");
+    expect(regions()[0]).toMatchObject({ fId: "q", gId: "p", f: "", g: "0" });
+    expect(byLabel<HTMLInputElement>("Shading 1: first graph, expression").closest<HTMLElement>(".gp-field")!.hidden).toBe(true);
+    // The function changes: the list shows it, and the shading stays tied to it.
+    store.update((s) => updateItem(s, "q", { expr: "x + 3" }));
+    expect([...first.options].map((o) => o.textContent)).toContain("q: y = x + 3");
+    // Back to an expression: it starts as the function's.
+    choose(first, "expr");
+    expect(regions()[0]).toMatchObject({ f: "x + 3", gId: "p" });
+    expect(regions()[0]).not.toHaveProperty("fId");
+    // A function that is removed stays listed as missing, with an error.
+    store.update((s) => ({ ...s, items: s.items.filter((i) => i.id !== "p") }));
+    expect(second.value).toBe("id:p");
+    expect(second.selectedOptions[0]!.textContent).toBe("p (missing)");
+    expect(second.getAttribute("aria-invalid")).toBe("true");
+    expect(errorLine().hidden).toBe(false);
+    choose(second, "axis");
+    expect(regions()[0]).toMatchObject({ g: "0" });
+    expect(regions()[0]).not.toHaveProperty("gId");
+  });
+
+  it("takes parameters at the ends of the x-range", () => {
+    mount(scene([{ id: "a", kind: "parameter", name: "a", value: 2 }, { id: "r", kind: "region", shape: "between", f: "x" }]));
+    const to = byLabel<HTMLInputElement>("Shading 1: x to");
+    commit(to, "2a");
+    expect(regions()[0]!.domain).toEqual({ max: "2a" });
+    expect(errorLine().hidden).toBe(true);
+    commit(to, "b");
+    expect(regions()[0]!.domain).toEqual({ max: "b" });
+    expect(errorLine().hidden).toBe(false);
+    expect(to.getAttribute("aria-invalid")).toBe("true");
   });
 
   it("limits the x-range when committed, and explains unusable values", () => {
@@ -102,10 +146,6 @@ describe("shading list", () => {
     const from = byLabel<HTMLInputElement>("Shading 1: x from");
     const to = byLabel<HTMLInputElement>("Shading 1: x to");
     commit(from, "-1,5");
-    expect(regions()[0]!.domain).toEqual({ min: -1.5 });
-    commit(to, "abc");
-    expect(to.getAttribute("aria-invalid")).toBe("true");
-    expect(rows()[0]!.querySelector<HTMLElement>(".range-error")!.hidden).toBe(false);
     expect(regions()[0]!.domain).toEqual({ min: -1.5 });
     commit(to, "-3");
     expect(rows()[0]!.querySelector(".range-error")!.textContent).toMatch(/less than/);
@@ -125,17 +165,19 @@ describe("shading list", () => {
     type(byLabel<HTMLInputElement>("Shading 1: inequality"), "y < 3");
     choose(byLabel<HTMLSelectElement>("Kind of shading 1"), "between");
     expect(regions()[0]).toMatchObject({ shape: "between", f: "3", g: "0" });
+    expect(byLabel<HTMLSelectElement>("Shading 1: second graph").value).toBe("axis");
     expect(parseScene(store.scene).ok).toBe(true);
   });
 
   it("shows errors inline with the faulty part marked, for the field it is in", () => {
     mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
-    type(byLabel<HTMLInputElement>("Shading 1: second graph"), "sinx");
+    choose(byLabel<HTMLSelectElement>("Shading 1: second graph"), "expr");
+    type(byLabel<HTMLInputElement>("Shading 1: second graph, expression"), "sinx");
     expect(errorLine().hidden).toBe(false);
     expect(errorLine().querySelector("mark")!.textContent).toBe("sinx");
-    expect(byLabel("Shading 1: second graph").getAttribute("aria-invalid")).toBe("true");
-    expect(byLabel("Shading 1: first graph").getAttribute("aria-invalid")).toBe("false");
-    type(byLabel<HTMLInputElement>("Shading 1: second graph"), "sin(x)");
+    expect(byLabel("Shading 1: second graph, expression").getAttribute("aria-invalid")).toBe("true");
+    expect(byLabel("Shading 1: first graph, expression").getAttribute("aria-invalid")).toBe("false");
+    type(byLabel<HTMLInputElement>("Shading 1: second graph, expression"), "sin(x)");
     expect(errorLine().hidden).toBe(true);
 
     choose(byLabel<HTMLSelectElement>("Kind of shading 1"), "inequality");
@@ -173,7 +215,7 @@ describe("shading list", () => {
     const row = rows()[0];
     store.update((s) => updateItem(s, "a", { f: "cos(x)", domain: { max: 4 } }));
     expect(rows()[0]).toBe(row);
-    expect(byLabel<HTMLInputElement>("Shading 1: first graph").value).toBe("cos(x)");
+    expect(byLabel<HTMLInputElement>("Shading 1: first graph, expression").value).toBe("cos(x)");
     expect(byLabel<HTMLInputElement>("Shading 1: x to").value).toBe("4");
   });
 

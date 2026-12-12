@@ -786,6 +786,36 @@ select {
   display: none;
 }
 
+/* --- graph pickers (tangents, shading between graphs) --- */
+
+.gp {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gp-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gp-prefix {
+  white-space: nowrap;
+}
+
+/* Beside its label when there is room, else on a line of its own. */
+.gp-select {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.gp-field[hidden] {
+  display: none;
+}
+
 /* --- keypad: symbols and functions for the focused expression field --- */
 
 .keypad {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addItem, itemErrors, newFunction, newRegion, patchItem, removeItem, sameExpr, setRegionShape, updateItem } from "./edit.js";
+import { addItem, itemErrors, newFunction, newRegion, newTangent, patchItem, removeItem, sameExpr, setRegionShape, updateItem } from "./edit.js";
 import { PENCIL_COLORS, nextItemId } from "./naming.js";
 import { createScene, parseScene, type FunctionItem, type Item, type Scene } from "./scene.js";
 
@@ -39,7 +39,7 @@ describe("scene edits", () => {
   it("updates only the fields a region has; null removes the x-range", () => {
     const scene = addItem(withFunctions("x"), newRegion(withFunctions("x")));
     const next = updateItem(scene, "r1", { g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
-    expect(valid(next).items[1]).toMatchObject({ f: "x", g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
+    expect(valid(next).items[1]).toMatchObject({ fId: "f1", g: "1", style: "smudge", tone: 0.9, domain: { min: 0 } });
     expect(updateItem(scene, "r1", { expr: "x" })).toBe(scene);
     const open = updateItem(next, "r1", { domain: null });
     expect("domain" in open.items[1]!).toBe(false);
@@ -69,10 +69,41 @@ describe("scene edits", () => {
 
   it("draws a new region from the function it matches, else the last one", () => {
     const scene = withFunctions("x^2", "x + 2", "");
-    expect(newRegion(scene)).toMatchObject({ f: "x + 2", g: "0", color: PENCIL_COLORS[1] });
+    expect(newRegion(scene)).toMatchObject({ fId: "f2", f: "", g: "0", color: PENCIL_COLORS[1] });
+    expect(newRegion(scene, { fId: "f1", gId: "f2" })).toMatchObject({ fId: "f1", gId: "f2", color: PENCIL_COLORS[0] });
     expect(newRegion(scene, { f: "y = x+2", g: "x ^ 2" })).toMatchObject({ color: PENCIL_COLORS[0] });
     expect(newRegion(scene, { f: "sin(x)" }).color).toBe(PENCIL_COLORS[3]);
     expect(newRegion(createScene())).toMatchObject({ f: "", color: PENCIL_COLORS[0] });
+  });
+
+  it("names the graphs of a region by id or by expression, and giving one drops the other", () => {
+    const scene = withFunctions("x^2", "x + 2");
+    const region = newRegion(scene, { fId: "f1", gId: "f2" });
+    const typed = patchItem(region, { f: "sin(x)" });
+    expect(typed).toMatchObject({ f: "sin(x)", gId: "f2" });
+    expect(typed).not.toHaveProperty("fId");
+    expect(patchItem(typed, { fId: "f2", g: "1" })).toMatchObject({ fId: "f2", f: "", g: "1" });
+    expect(patchItem(typed, { fId: "f2", g: "1" })).not.toHaveProperty("gId");
+    const ineq = patchItem(region, { inequality: "y > x" });
+    expect(ineq).toMatchObject({ shape: "inequality", inequality: "y > x" });
+    expect(ineq).not.toHaveProperty("fId");
+    expect(patchItem(ineq, { fId: "f1" })).toMatchObject({ shape: "between", fId: "f1", f: "", g: "0" });
+  });
+
+  it("turns a region of functions into an inequality with their expressions", () => {
+    const scene = withFunctions("x^2", "x + 2");
+    const withRegion = addItem(scene, newRegion(scene, { fId: "f2", gId: "f1" }));
+    expect(valid(setRegionShape(withRegion, "r1", "inequality")).items[2]).toMatchObject({ inequality: "x^2 <= y <= x + 2" });
+  });
+
+  it("checks the functions a region or tangent names, and the ends of the x-range", () => {
+    const scene = withFunctions("x^2");
+    const params = { a: 2 };
+    expect(itemErrors(newRegion(scene, { fId: "f1", domain: { min: 0, max: "a" } }), params, scene.items)).toEqual([]);
+    expect(itemErrors(newRegion(scene, { fId: "f9" }), params, scene.items).map((e) => [e.field, e.error.message])).toEqual([["fId", 'There is no function with id "f9" (f1 can be used).']]);
+    expect(itemErrors(newRegion(scene, { fId: "f1", domain: { max: "b" } }), params, scene.items).map((e) => e.field)).toEqual(["max"]);
+    expect(itemErrors(newTangent(scene, { fId: "f1", at: "a" }), params, scene.items)).toEqual([]);
+    expect(itemErrors(newTangent(scene, { fId: "nope" }), params, scene.items).map((e) => e.field)).toEqual(["fId"]);
   });
 
   it("compares expressions without spaces or a leading y =", () => {

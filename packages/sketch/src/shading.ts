@@ -8,7 +8,7 @@
  * like 45° whatever the scales of the axes. They are anchored to the origin
  * of the maths plane, so the hatching moves with the graph when it is panned.
  */
-import { regionGeometry, type ExpressionError, type Params, type RegionField, type RegionItem, type ShadingStyle, type Vec2, type ViewTransform } from "@bluegraph/core";
+import { regionGeometry, type ExpressionError, type Item, type Params, type RegionField, type RegionItem, type ShadingStyle, type Vec2, type ViewTransform } from "@bluegraph/core";
 import { simplify } from "./pencil/hand.js";
 
 /** One layer of parallel hatch lines. */
@@ -164,8 +164,8 @@ export interface ScreenRegion {
 export type ScreenRegionResult = { ok: true; region: ScreenRegion } | { ok: false; field: RegionField; error: ExpressionError };
 
 /** The geometry of a region item in screen pixels, simplified to a fraction of a pixel. */
-export function screenRegion(item: RegionItem, t: ViewTransform, params: Params = {}): ScreenRegionResult {
-  const g = regionGeometry(item, t.view, t.width, t.height, params);
+export function screenRegion(item: RegionItem, t: ViewTransform, params: Params = {}, items: readonly Item[] = []): ScreenRegionResult {
+  const g = regionGeometry(item, t.view, t.width, t.height, params, items);
   if (!g.ok) return g;
   const toScreen = (points: readonly Vec2[]) => points.map(([x, y]) => t.toScreen(x, y));
   return {

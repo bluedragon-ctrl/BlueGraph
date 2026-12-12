@@ -10,6 +10,7 @@
  * bisection or golden-section search. Asymptotes and domain edges are not
  * reported as zeros or extrema.
  */
+import { resolveDomain } from "./geometry.js";
 import { compileFunction } from "./expression.js";
 import { sceneParams, type FunctionItem, type Scene } from "./scene.js";
 
@@ -71,8 +72,9 @@ export function analyzeScene(scene: Scene, options: AnalysisOptions = {}): Scene
   for (const item of scene.items) {
     if (item.kind !== "function" || !item.visible || item.expr.trim() === "") continue;
     const c = compileFunction(item.expr, params);
-    if (!c.ok) continue;
-    compiled.push({ item, f: c.f, x0: Math.max(lo, item.domain?.min ?? -Infinity), x1: Math.min(hi, item.domain?.max ?? Infinity) });
+    const d = resolveDomain(item.domain, params);
+    if (!c.ok || !d.ok) continue;
+    compiled.push({ item, f: c.f, x0: Math.max(lo, d.domain?.min ?? -Infinity), x1: Math.min(hi, d.domain?.max ?? Infinity) });
   }
 
   const functions = compiled.map(({ item, f, x0, x1 }): FunctionAnalysis => {
