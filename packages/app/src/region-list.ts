@@ -4,17 +4,20 @@
  * A row has show/hide, colour, the kind of region and its fields, the
  * shading style and tone, and a remove button:
  *
- * - "Between graphs": y = f and y = g (empty g = the x-axis), as in "the
- *   area under x^2".
+ * - "Between graphs": each graph is one of the scene's functions (picked
+ *   from a list, so the shading follows it), a typed expression, or (the
+ *   second one) the x-axis, as in "the area under f1".
  * - "Inequality": `y > 2x + 1`, `x^2 < y < x + 2`.
  *
- * Either can be limited to x from … to …, as in "from 0 to 2".
+ * Either can be limited to x from … to …, as in "from 0 to 2"; the ends may
+ * use parameters ("from 0 to a").
  *
  * Errors show inline under the fields, with the faulty part marked. The
  * list itself comes from item-list.ts.
  */
 import { newRegion, setRegionShape, type Item, type ItemPatch, type RegionItem, type Scene, type ShadingStyle } from "@bluegraph/core";
-import { fillErrorLine, firstError, parameterKey } from "./error-line.js";
+import { fillErrorLine, firstError } from "./error-line.js";
+import { fillGraphPicker, graphPicker, graphsKey, type GraphPicker, type GraphSlot } from "./graph-picker.js";
 import { blurOnEnter, el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
@@ -30,17 +33,17 @@ const STYLES: { value: ShadingStyle; label: string }[] = [
   { value: "smudge", label: "Smudged" },
 ];
 
-type TextField = "f" | "g" | "inequality";
-
 interface Body {
   readonly main: HTMLElement;
   readonly focus: HTMLElement;
   readonly shape: HTMLSelectElement;
   readonly between: HTMLElement;
   readonly inequalityGroup: HTMLElement;
-  readonly text: Record<TextField, HTMLInputElement>;
+  readonly graphs: Record<GraphSlot, GraphPicker>;
+  readonly inequality: HTMLInputElement;
   readonly min: HTMLInputElement;
   readonly max: HTMLInputElement;
+  readonly rangeError: HTMLElement;
   readonly error: HTMLElement;
   readonly style: HTMLSelectElement;
   readonly tone: HTMLInputElement;
@@ -60,26 +63,31 @@ export function mountRegionList(container: HTMLElement, store: SceneStore): () =
     noun: "shading",
     items: (scene) => scene.items.filter((i: Item): i is RegionItem => i.kind === "region"),
     create: (scene) => newRegion(scene),
-    build: (doc, id, edit) => buildBody(doc, id, edit, (shape) => store.update((s) => setRegionShape(s, id, shape))),
+    build: (doc, id, edit) => buildBody(doc, id, edit, (shape) => store.update((s) => setRegionShape(s, id, shape)), store),
     update: updateBody,
   });
 }
 
-function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, setShape: (shape: RegionItem["shape"]) => void): Body {
+function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, setShape: (shape: RegionItem["shape"]) => void, store: SceneStore): Body {
   const shape = select(doc, "rg-shape", SHAPES);
   shape.addEventListener("change", () => setShape(shape.value as RegionItem["shape"]));
 
-  const text = {
-    f: expressionInput(doc, "e.g. x^2", (value) => edit({ f: value })),
-    g: expressionInput(doc, "0 (the x-axis)", (value) => edit({ g: value })),
-    inequality: expressionInput(doc, "e.g. y > 2x + 1", (value) => edit({ inequality: value })),
+  const current = (slot: GraphSlot) => () => {
+    const item = store.scene.items.find((i): i is RegionItem => i.id === id && i.kind === "region");
+    if (!item || item.shape !== "between") return { id: undefined, expr: "" };
+    return slot === "f" ? { id: item.fId, expr: item.f } : { id: item.gId, expr: item.g };
   };
+  const scene = () => store.scene;
+  const graphs = {
+    f: graphPicker(doc, { slot: "f", prefix: "between", placeholder: "e.g. x^2", scene, current: current("f"), edit }),
+    g: graphPicker(doc, { slot: "g", prefix: "and", placeholder: "0 (the x-axis)", axis: true, scene, current: current("g"), edit }),
+  };
+  const inequality = expressionInput(doc, "e.g. y > 2x + 1", (value) => edit({ inequality: value }));
 
-  // x from … to …: applied when committed; empty means no limit.
+  // x from … to …: a number or an expression in the parameters, applied when committed; empty means no limit.
   const rangeInput = (end: "min" | "max") => {
     const input = el(doc, "input", "range-input rg-range-input");
     input.type = "text";
-    input.inputMode = "decimal";
     input.placeholder = end === "min" ? "−∞" : "∞";
     input.setAttribute("autocomplete", "off");
     input.addEventListener("change", () => commitRange());
@@ -91,17 +99,16 @@ function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, 
   const rangeError = el(doc, "p", "range-error");
   rangeError.hidden = true;
   const commitRange = () => {
-    const read = (input: HTMLInputElement) => (input.value.trim() === "" ? undefined : parseRangeValue(input.value));
+    // A number is kept as a number; anything else is an expression (its errors show in the error line).
+    const read = (input: HTMLInputElement) => (input.value.trim() === "" ? undefined : (parseRangeValue(input.value) ?? input.value.trim()));
     const lo = read(min);
     const hi = read(max);
-    const unreadable = lo === null || hi === null;
-    const reversed = lo != null && hi != null && !(lo < hi);
-    min.setAttribute("aria-invalid", String(lo === null || reversed));
-    max.setAttribute("aria-invalid", String(hi === null || reversed));
-    const problem = unreadable ? "Type a number, or leave the field empty." : reversed ? "“from” must be less than “to”." : null;
-    rangeError.textContent = problem ?? "";
-    rangeError.hidden = problem === null;
-    if (lo === null || hi === null || reversed) return;
+    const reversed = typeof lo === "number" && typeof hi === "number" && !(lo < hi);
+    min.setAttribute("aria-invalid", String(reversed));
+    max.setAttribute("aria-invalid", String(reversed));
+    rangeError.textContent = reversed ? "“from” must be less than “to”." : "";
+    rangeError.hidden = !reversed;
+    if (reversed) return;
     edit({ domain: lo === undefined && hi === undefined ? null : { ...(lo !== undefined ? { min: lo } : {}), ...(hi !== undefined ? { max: hi } : {}) } });
   };
   const range = el(doc, "div", "rg-range");
@@ -112,12 +119,12 @@ function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, 
   range.append(from, min, to, max);
 
   const between = el(doc, "div", "rg-group");
-  between.append(prefixedField(doc, "y =", text.f), prefixedField(doc, "and y =", text.g));
+  between.append(graphs.f.box, graphs.g.box);
   const inequalityGroup = el(doc, "div", "rg-group");
-  inequalityGroup.append(prefixedField(doc, "", text.inequality));
+  inequalityGroup.append(prefixedField(doc, "", inequality));
 
   const error = errorLine(doc, `rg-error-${id}`);
-  for (const input of Object.values(text)) input.setAttribute("aria-describedby", error.id);
+  for (const input of [graphs.f.select, graphs.f.input, graphs.g.select, graphs.g.input, inequality, min, max]) input.setAttribute("aria-describedby", error.id);
 
   const style = select(doc, "rg-style", STYLES);
   style.addEventListener("change", () => edit({ style: style.value as ShadingStyle }));
@@ -134,7 +141,7 @@ function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, 
 
   const main = el(doc, "div", "fn-main rg-main");
   main.append(shape, between, inequalityGroup, error, range, rangeError, look);
-  return { main, focus: text.f, shape, between, inequalityGroup, text, min, max, error, style, tone, checked: null };
+  return { main, focus: graphs.f.select, shape, between, inequalityGroup, graphs, inequality, min, max, rangeError, error, style, tone, checked: null };
 }
 
 function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement, scene: Scene): void {
@@ -144,14 +151,15 @@ function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement, 
   body.between.hidden = item.shape !== "between";
   body.inequalityGroup.hidden = item.shape !== "inequality";
 
-  const texts: Record<TextField, string> =
-    item.shape === "between" ? { f: item.f, g: item.g, inequality: "" } : { f: "", g: "", inequality: item.inequality };
-  for (const key of ["f", "g", "inequality"] as const) {
-    if (body.text[key].value !== texts[key]) body.text[key].value = texts[key];
-  }
-  body.text.f.setAttribute("aria-label", `Shading ${n}: first graph`);
-  body.text.g.setAttribute("aria-label", `Shading ${n}: second graph`);
-  body.text.inequality.setAttribute("aria-label", `Shading ${n}: inequality`);
+  if (item.shape === "between") {
+    fillGraphPicker(body.graphs.f, scene, item.fId, item.f);
+    fillGraphPicker(body.graphs.g, scene, item.gId, item.g, true);
+  } else if (body.inequality.value !== item.inequality) body.inequality.value = item.inequality;
+  body.graphs.f.select.setAttribute("aria-label", `Shading ${n}: first graph`);
+  body.graphs.f.input.setAttribute("aria-label", `Shading ${n}: first graph, expression`);
+  body.graphs.g.select.setAttribute("aria-label", `Shading ${n}: second graph`);
+  body.graphs.g.input.setAttribute("aria-label", `Shading ${n}: second graph, expression`);
+  body.inequality.setAttribute("aria-label", `Shading ${n}: inequality`);
 
   // The x-range follows the scene unless the user is typing in it.
   const domain = item.domain;
@@ -159,7 +167,8 @@ function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement, 
     [body.min, domain?.min],
     [body.max, domain?.max],
   ] as const) {
-    if (doc.activeElement !== input && input.getAttribute("aria-invalid") !== "true") input.value = value === undefined ? "" : formatRangeValue(value, Math.abs(value) || 1);
+    const text = value === undefined ? "" : typeof value === "number" ? formatRangeValue(value, Math.abs(value) || 1) : value;
+    if (doc.activeElement !== input && (input.getAttribute("aria-invalid") !== "true" || typeof value === "string")) input.value = text;
   }
   body.min.setAttribute("aria-label", `Shading ${n}: x from`);
   body.max.setAttribute("aria-label", `Shading ${n}: x to`);
@@ -169,12 +178,24 @@ function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement, 
   if (Number(body.tone.value) !== item.tone) body.tone.value = String(item.tone);
   body.tone.setAttribute("aria-label", `Tone of shading ${n}`);
 
-  const key = JSON.stringify([item.shape, texts, parameterKey(scene)]);
+  const key = JSON.stringify([item, graphsKey(scene)]);
   if (body.checked !== key) {
     body.checked = key;
     const problem = firstError(item, scene);
     li.classList.toggle("has-error", problem !== null);
-    for (const k of ["f", "g", "inequality"] as const) body.text[k].setAttribute("aria-invalid", String(problem?.field === k));
+    const fields: [string, HTMLElement][] = [
+      ["f", body.graphs.f.input],
+      ["fId", body.graphs.f.select],
+      ["g", body.graphs.g.input],
+      ["gId", body.graphs.g.select],
+      ["inequality", body.inequality],
+    ];
+    for (const [k, input] of fields) input.setAttribute("aria-invalid", String(problem?.field === k));
+    // The ends of the x-range: their own check ("from" < "to") is done when they are committed.
+    for (const [k, input] of [["min", body.min], ["max", body.max]] as const) {
+      if (problem?.field === k) input.setAttribute("aria-invalid", "true");
+      else if (body.rangeError.hidden) input.setAttribute("aria-invalid", "false");
+    }
     fillErrorLine(body.error, problem?.source ?? "", problem?.error ?? null);
   }
 }

@@ -8,6 +8,7 @@
  * edit.
  */
 import { compileFunction, evaluateConstant, type ExpressionError, type Params } from "./expression.js";
+import { graphFunction, resolveDomain } from "./geometry.js";
 import { curveFieldErrors, type CurveField } from "./curves.js";
 import { parseInequality } from "./inequality.js";
 import { compileSurface } from "./space.js";
@@ -47,11 +48,19 @@ import {
   type TangentItem,
 } from "./scene.js";
 
-/** The editable fields of an item; `domain: null` removes the x-range. */
+/**
+ * The editable fields of an item; `domain: null` removes the x-range. A
+ * tangent's or region's graph is either an expression (`f`, `g`) or a
+ * function item named by id (`fId`, `gId`): giving one drops the other.
+ */
 export interface ItemPatch {
   expr?: string;
   f?: string;
   g?: string;
+  /** Tangent and region between graphs: the id of the function item that is the (first) graph. */
+  fId?: string;
+  /** Region between graphs: the id of the function item that is the second graph. */
+  gId?: string;
   inequality?: string;
   color?: string;
   visible?: boolean;
@@ -109,11 +118,11 @@ export interface ItemPatch {
 }
 
 const FUNCTION_FIELDS = ["expr", "color", "visible", "domain"] as const;
-const REGION_FIELDS = ["f", "g", "inequality", "color", "visible", "style", "tone", "angle", "domain"] as const;
+const REGION_FIELDS = ["f", "g", "fId", "gId", "inequality", "color", "visible", "style", "tone", "angle", "domain"] as const;
 const PARAMETER_FIELDS = ["name", "value", "min", "max", "step"] as const;
 const POINT_FIELDS = ["x", "y", "label", "color", "visible"] as const;
 const LABEL_FIELDS = ["x", "y", "text", "color", "visible"] as const;
-const TANGENT_FIELDS = ["f", "at", "color", "visible"] as const;
+const TANGENT_FIELDS = ["f", "fId", "at", "color", "visible"] as const;
 const IMPLICIT_FIELDS = ["equation", "color", "visible"] as const;
 const PARAMETRIC_FIELDS = ["x", "y", "tMin", "tMax", "color", "visible"] as const;
 const POLAR_FIELDS = ["r", "tMin", "tMax", "color", "visible"] as const;
@@ -124,7 +133,7 @@ const SLICE_FIELDS = ["of", "axis", "at", "plane", "color", "style", "visible"] 
 const CONIC_FIELDS = ["x", "y", "z", "height", "radius", "tilt", "distance", "plane", "inset", "color", "style", "visible"] as const;
 const SOLID_FIELDS = ["shape", "x", "y", "z", "side", "width", "depth", "height", "radius", "sides", "labels", "color", "style", "visible"] as const;
 
-/** The patch fields an item takes. A region takes f, g and inequality whatever its shape (see `patchItem`). */
+/** The patch fields an item takes. A region takes f, g, their ids and inequality whatever its shape (see `patchItem`). */
 export function patchFields(item: Item): readonly (keyof ItemPatch)[] {
   switch (item.kind) {
     case "function":
@@ -176,10 +185,14 @@ export function newFunction(scene: Scene, input: FunctionInput = {}): FunctionIt
 }
 
 export interface RegionInput {
-  /** The upper (or lower) graph of a "between" region; default: the last function with an expression. */
+  /** The upper (or lower) graph of a "between" region, as an expression. */
   f?: string;
-  /** The other graph; default 0 (the x-axis). */
+  /** The other graph, as an expression; default 0 (the x-axis). */
   g?: string;
+  /** The id of a function item as the first graph, instead of f; default (without f): the last function with an expression. */
+  fId?: string;
+  /** The id of a function item as the second graph, instead of g. */
+  gId?: string;
   /** An inequality in y instead of f and g, such as `y > 2x + 1`. */
   inequality?: string;
   id?: string;
@@ -205,11 +218,28 @@ export function newRegion(scene: Scene, input: RegionInput = {}): RegionItem {
   if (input.inequality !== undefined) {
     return { ...common, color: input.color ?? nextColor(scene), shape: "inequality", inequality: input.inequality };
   }
-  const last = [...scene.items].reverse().find((i): i is FunctionItem => i.kind === "function" && i.expr.trim() !== "");
-  const f = input.f ?? last?.expr ?? "";
-  const g = input.g ?? "0";
-  const source = scene.items.find((i): i is FunctionItem => i.kind === "function" && i.expr.trim() !== "" && (sameExpr(f, i.expr) || sameExpr(g, i.expr)));
-  return { ...common, color: input.color ?? source?.color ?? nextColor(scene), shape: "between", f, g };
+  const fId = input.fId ?? (input.f === undefined ? lastFunction(scene)?.id : undefined);
+  const f = fId === undefined ? (input.f ?? "") : "";
+  const gId = input.gId;
+  const g = gId === undefined ? (input.g ?? "0") : "0";
+  const functions = scene.items.filter((i): i is FunctionItem => i.kind === "function");
+  const source =
+    functions.find((i) => i.id === fId || i.id === gId) ??
+    functions.find((i) => i.expr.trim() !== "" && ((fId === undefined && sameExpr(f, i.expr)) || (gId === undefined && sameExpr(g, i.expr))));
+  return {
+    ...common,
+    color: input.color ?? source?.color ?? nextColor(scene),
+    shape: "between",
+    ...(fId !== undefined ? { fId } : {}),
+    ...(gId !== undefined ? { gId } : {}),
+    f,
+    g,
+  };
+}
+
+/** The last function item with an expression. */
+function lastFunction(scene: Scene): FunctionItem | undefined {
+  return [...scene.items].reverse().find((i): i is FunctionItem => i.kind === "function" && i.expr.trim() !== "");
 }
 
 export interface ParameterInput {
@@ -285,8 +315,10 @@ export function newLabel(scene: Scene, input: LabelInput = {}): LabelItem {
 }
 
 export interface TangentInput {
-  /** The graph, as an expression in x; default: the last function. */
+  /** The graph, as an expression in x. */
   f?: string;
+  /** The id of the function item to touch, instead of f; default (without f): the last function. */
+  fId?: string;
   /** x of the point of tangency, as an expression (default 0). */
   at?: string | number;
   id?: string;
@@ -296,11 +328,12 @@ export interface TangentInput {
 
 /** A new tangent item. */
 export function newTangent(scene: Scene, input: TangentInput = {}): TangentItem {
-  const last = [...scene.items].reverse().find((i): i is FunctionItem => i.kind === "function" && i.expr.trim() !== "");
+  const fId = input.fId ?? (input.f === undefined ? lastFunction(scene)?.id : undefined);
   return {
     id: input.id ?? nextItemId(scene, "t"),
     kind: "tangent",
-    f: input.f ?? last?.expr ?? "",
+    ...(fId !== undefined ? { fId } : {}),
+    f: fId === undefined ? (input.f ?? "") : "",
     at: String(input.at ?? "0"),
     color: input.color ?? nextColor(scene),
     visible: true,
@@ -564,13 +597,24 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
       shape = "inequality";
       delete next.f;
       delete next.g;
-    } else if (shape === "inequality" && patch.f !== undefined) {
+      delete next.fId;
+      delete next.gId;
+    } else if (shape === "inequality" && (patch.f !== undefined || patch.fId !== undefined)) {
       shape = "between";
       delete next.inequality;
+      next.f = "";
       next.g = "0";
     }
     next.shape = shape;
-    fields = REGION_FIELDS.filter((k) => (shape === "between" ? k !== "inequality" : k !== "f" && k !== "g"));
+    fields = REGION_FIELDS.filter((k) => (shape === "between" ? k !== "inequality" : k !== "f" && k !== "g" && k !== "fId" && k !== "gId"));
+  }
+  if (item.kind === "region" || item.kind === "tangent") {
+    // A graph is an expression or a function item: giving one drops the other.
+    const pairs = [["f", "fId", ""], ["g", "gId", "0"]] as const;
+    for (const [expr, id, empty] of item.kind === "tangent" ? pairs.slice(0, 1) : pairs) {
+      if (patch[id] !== undefined) next[expr] = empty;
+      else if (patch[expr] !== undefined) delete next[id];
+    }
   }
   if (item.kind === "section" && item.shape === "cut") {
     // A cut's plane is an equation or three points: giving one drops the other.
@@ -611,8 +655,10 @@ export function setRegionShape(scene: Scene, id: string, shape: RegionItem["shap
   const item = scene.items.find((i) => i.id === id);
   if (!item || item.kind !== "region" || item.shape === shape) return scene;
   if (item.shape === "between") {
-    const f = item.f.trim();
-    const g = item.g.trim() || "0";
+    // A function item named by id gives its expression.
+    const exprOf = (fid: string | undefined, expr: string) => (fid === undefined ? expr : (scene.items.find((i): i is FunctionItem => i.id === fid && i.kind === "function")?.expr ?? ""));
+    const f = exprOf(item.fId, item.f).trim();
+    const g = exprOf(item.gId, item.g).trim() || "0";
     return updateItem(scene, id, { inequality: f === "" ? "" : `${g} <= y <= ${f}` });
   }
   const parsed = parseInequality(item.inequality);
@@ -642,22 +688,14 @@ export function itemErrors(item: Item, params: Params = {}, items: readonly Item
   if (item.kind === "implicit" || item.kind === "parametric" || item.kind === "polar") return curveFieldErrors(item, params);
   if (item.kind === "section") return sectionFieldErrors(item, params, items);
   if (item.kind === "revolution") return revolutionFieldErrors(item, params);
-  const fields: [ItemField, string][] = (() => {
-    switch (item.kind) {
-      case "function":
-      case "surface":
-        return [["expr", item.expr]];
-      case "region":
-        return item.shape === "between" ? [["f", item.f], ["g", item.g]] : [["inequality", item.inequality]];
-      case "point":
-        return [["x", item.x], ["y", item.y]];
-      case "tangent":
-        return [["f", item.f], ["at", item.at]];
-      default:
-        return [];
-    }
-  })();
-  return fields.flatMap(([field, source]) => {
+  const out: FieldError[] = [];
+  // A graph that is a function item named by id: the error is on the id.
+  const graph = (expr: "f" | "g", id: "fId" | "gId", fid: string | undefined, source: string) => {
+    if (fid === undefined) return check(expr, source);
+    const r = graphFunction(fid, "", items, params);
+    if (!r.ok) out.push({ field: id, source: fid, error: r.error });
+  };
+  const check = (field: ItemField, source: string) => {
     const r =
       field === "inequality"
         ? parseInequality(source, params)
@@ -666,7 +704,37 @@ export function itemErrors(item: Item, params: Params = {}, items: readonly Item
           : item.kind === "surface"
             ? compileSurface(source, params)
             : compileFunction(source, params);
-    return r.ok ? [] : [{ field, source, error: r.error }];
-  });
+    if (!r.ok) out.push({ field, source, error: r.error });
+  };
+  switch (item.kind) {
+    case "function":
+    case "surface":
+      check("expr", item.expr);
+      break;
+    case "region":
+      if (item.shape === "between") {
+        graph("f", "fId", item.fId, item.f);
+        graph("g", "gId", item.gId, item.g);
+      } else check("inequality", item.inequality);
+      break;
+    case "point":
+      check("x", item.x);
+      check("y", item.y);
+      break;
+    case "tangent":
+      graph("f", "fId", item.fId, item.f);
+      check("at", item.at);
+      break;
+  }
+  if (item.kind === "function" || item.kind === "region") {
+    // The ends of the x-range may be expressions in the parameters.
+    for (const end of ["min", "max"] as const) {
+      const bound = item.domain?.[end];
+      if (typeof bound !== "string") continue;
+      const r = resolveDomain({ [end]: bound }, params);
+      if (!r.ok) out.push({ field: end, source: bound, error: r.error });
+    }
+  }
+  return out;
 }
 
