@@ -55,4 +55,17 @@ describe("pencil job queue", () => {
     await settle();
     expect(log).toEqual(["1 cancelled", "2 done"]);
   });
+
+  it("hurries a running draw job when an export is waiting", async () => {
+    let drawing: PencilJob | undefined;
+    const queue = createJobQueue(async (job) => {
+      drawing ??= job;
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    queue.submit(request(1, "draw"));
+    expect(drawing!.hurry).toBe(false);
+    queue.submit(request(2, "export"));
+    expect(drawing!.hurry).toBe(true);
+    await settle();
+  });
 });

@@ -26,6 +26,8 @@ function yieldToEvents(): Promise<void> {
   });
 }
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
 async function run(job: PencilJob): Promise<void> {
   try {
     if (job.cancelled) return reply({ id: job.id, status: "cancelled" });
@@ -33,7 +35,10 @@ async function run(job: PencilJob): Promise<void> {
     const canvas = new OffscreenCanvas(drawing.width, drawing.height);
     const ctx = canvas.getContext("2d") as unknown as Context2DLike;
     let lastFrame = 0;
-    for (const _ of pencilSteps(ctx, drawing, renderer, factory)) {
+    const drawMs = job.purpose === "draw" ? (job.drawMs ?? 0) : 0;
+    const started = performance.now();
+    // A timed drawing grows in smaller steps, so it does not move in jumps.
+    for (const done of pencilSteps(ctx, drawing, renderer, factory, drawMs ? 2 : undefined)) {
       await yieldToEvents();
       if (job.cancelled) return reply({ id: job.id, status: "cancelled" });
       // "Being drawn": show the picture so far, at most about 12 times a second.
@@ -41,6 +46,11 @@ async function run(job: PencilJob): Promise<void> {
         const bitmap = await createImageBitmap(canvas);
         lastFrame = performance.now();
         reply({ id: job.id, status: "progress", bitmap }, [bitmap]);
+      }
+      // Wait until this share of the picture is due.
+      while (!job.hurry && performance.now() - started < done * drawMs) {
+        await sleep(20);
+        if (job.cancelled) return reply({ id: job.id, status: "cancelled" });
       }
     }
     if (job.purpose === "export") {

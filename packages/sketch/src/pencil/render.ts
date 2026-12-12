@@ -27,16 +27,17 @@ const PAPER_RELIEF = 0.45;
 /** Resolution of the layers of clipped (soft) strokes, relative to the picture. */
 const LAYER_SCALE = 0.5;
 
-/** Strokes painted between two yields of `pencilSteps`. */
+/** Strokes painted between two yields of `pencilSteps`, unless the caller asks otherwise. */
 const BATCH = 16;
 
 /**
  * Paints `drawing` onto `ctx` (whose canvas must be `drawing.width` ×
  * `drawing.height`), yielding the fraction done after every few strokes. The
  * picture is complete when the generator returns. `factory` makes the scratch
- * layers of clipped strokes (smudged tone).
+ * layers of clipped strokes (smudged tone). `every` is the number of strokes
+ * between two yields.
  */
-export function* pencilSteps(ctx: Context2DLike, drawing: PencilDrawing, renderer: BrushRenderer, factory: CanvasFactory): Generator<number, void, void> {
+export function* pencilSteps(ctx: Context2DLike, drawing: PencilDrawing, renderer: BrushRenderer, factory: CanvasFactory, every = BATCH): Generator<number, void, void> {
   drawPaper(ctx, drawing);
   renderer.setSurface(ctx, null);
   renderer.dry();
@@ -53,7 +54,7 @@ export function* pencilSteps(ctx: Context2DLike, drawing: PencilDrawing, rendere
     const h = rect ? Math.max(1, Math.ceil(rect.height * LAYER_SCALE)) : 0;
     const small = rect ? factory(w, h).getContext("2d") : null;
     for (let j = i; j < end; j++) {
-      if (batch++ % BATCH === 0) yield j / total;
+      if (batch++ % every === 0) yield j / total;
       if (!clip) renderer.renderStroke(ctx, strokes[j]!);
       else if (small && rect) renderer.renderStroke(small, transform(strokes[j]!, -rect.x, -rect.y, LAYER_SCALE));
     }

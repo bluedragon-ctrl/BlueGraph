@@ -20,6 +20,8 @@ export interface PencilRequest {
   width: number;
   height: number;
   pixelRatio: number;
+  /** How long a "draw" job should take (ms); without it, as fast as it paints. */
+  drawMs?: number;
 }
 
 export type PencilResponse =
@@ -31,6 +33,8 @@ export type PencilResponse =
 export interface PencilJob extends PencilRequest {
   /** Set when a newer view job makes this one pointless. */
   cancelled: boolean;
+  /** Set when an export is waiting: a slow "draw" job then stops holding back. */
+  hurry: boolean;
 }
 
 export interface JobQueue {
@@ -63,8 +67,8 @@ export function createJobQueue(run: (job: PencilJob) => Promise<void>): JobQueue
       if (request.purpose !== "export") {
         for (const job of queue) if (job.purpose !== "export") job.cancelled = true;
         if (current && current.purpose !== "export") current.cancelled = true;
-      }
-      queue.push({ ...request, cancelled: false });
+      } else if (current?.purpose === "draw") current.hurry = true;
+      queue.push({ ...request, cancelled: false, hurry: false });
       void pump();
     },
   };

@@ -3,8 +3,7 @@
  * other and back, as a student would drag the slider to and fro.
  */
 
-/** Time for one sweep from one end of the slider to the other (ms). */
-export const SWEEP_MS = 4000;
+import { SWEEP_MS } from "./speeds.js";
 
 export interface SweepState {
   value: number;
@@ -13,15 +12,16 @@ export interface SweepState {
 }
 
 /**
- * The state after `dt` ms: the value moves a share `dt / SWEEP_MS` of the
- * range and turns round at the ends (also within one step).
+ * The state after `dt` ms: the value moves a share `dt / sweepMs` of the
+ * range and turns round at the ends (also within one step). `sweepMs` is the
+ * time from one end of the slider to the other.
  */
-export function advanceParameter(state: SweepState, min: number, max: number, dt: number): SweepState {
+export function advanceParameter(state: SweepState, min: number, max: number, dt: number, sweepMs = SWEEP_MS.medium): SweepState {
   const range = max - min;
   if (!(range > 0) || !(dt > 0)) return state;
   let value = Math.min(max, Math.max(min, state.value));
   let direction = state.direction;
-  let left = (dt / SWEEP_MS) * range;
+  let left = (dt / sweepMs) * range;
   // A few turns at most: the caller caps long pauses, but this never loops forever.
   for (let guard = 0; left > 0 && guard < 8; guard++) {
     const room = direction === 1 ? max - value : value - min;

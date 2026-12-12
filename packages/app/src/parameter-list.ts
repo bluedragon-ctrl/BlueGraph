@@ -27,8 +27,13 @@ interface Row {
 /** Longest step of the animation, so a stalled tab does not jump. */
 const MAX_FRAME_MS = 100;
 
+export interface ParameterListOptions {
+  /** Time for one sweep of a playing parameter (ms), asked for at every frame. */
+  sweepMs?(): number;
+}
+
 /** Builds the list into `container` and keeps it in sync with `store`. Returns a function that detaches it. */
-export function mountParameterList(container: HTMLElement, store: SceneStore): () => void {
+export function mountParameterList(container: HTMLElement, store: SceneStore, options: ParameterListOptions = {}): () => void {
   const doc = container.ownerDocument;
   const win = doc.defaultView!;
   const section = el(doc, "section", "parameters");
@@ -64,7 +69,7 @@ export function mountParameterList(container: HTMLElement, store: SceneStore): (
         playing.delete(id);
         continue;
       }
-      const next = advanceParameter({ ...state, value: item.value }, item.min, item.max, dt);
+      const next = advanceParameter({ ...state, value: item.value }, item.min, item.max, dt, options.sweepMs?.());
       playing.set(id, next);
       store.update((s) => updateItem(s, id, { value: Number(next.value.toFixed(4)) }));
     }

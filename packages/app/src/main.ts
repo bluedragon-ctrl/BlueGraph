@@ -14,6 +14,8 @@ import { example3dScene, exampleScene } from "./example.js";
 import { connectLive } from "./live.js";
 import { mountKeypad } from "./keypad.js";
 import { mountLookControls } from "./look-controls.js";
+import { mountSettingsMenu } from "./settings-menu.js";
+import { DRAW_MS, SWEEP_MS, type Speed } from "./speeds.js";
 import { mountRegionList } from "./region-list.js";
 import { startPencilWorker } from "./pencil-client.js";
 import { SceneStore } from "./store.js";
@@ -29,8 +31,16 @@ const graphArea = document.querySelector<HTMLElement>("#graph")!;
 
 const pencil = startPencilWorker();
 const graph = mountGraph(graphArea, store, { pencil, look: pencil ? "pencil" : "clean" });
-mountDimensionSwitch(panel, store, { fresh: (dimension) => (dimension === "3d" ? example3dScene() : exampleScene()) });
-mountParameterList(panel, store);
+// Viewing choices of this browser, set in the settings menu.
+let drawSpeed: Speed = "fast";
+let parameterSpeed: Speed = "medium";
+
+// The top row: the dimension switch and the settings menu.
+const top = document.createElement("div");
+top.className = "panel-top";
+panel.append(top);
+mountDimensionSwitch(top, store, { fresh: (dimension) => (dimension === "3d" ? example3dScene() : exampleScene()) });
+mountParameterList(panel, store, { sweepMs: () => SWEEP_MS[parameterSpeed] });
 
 // The lists and view settings of each dimension; only the scene's dimension is shown.
 const flat = panelGroup("2d");
@@ -66,17 +76,26 @@ store.subscribe((scene, previous) => {
 // The style menus of 3D items are for the clean look only.
 panel.dataset.look = graph.look;
 
-mountLookControls(panel, store, {
+const lookControls = mountLookControls(panel, store, {
   look: graph.look,
-  onLookChange: (look) => {
-    graph.setLook(look);
-    panel.dataset.look = look;
-  },
-  onReplay: () => graph.replay(),
+  onReplay: () => graph.replay(DRAW_MS[drawSpeed]),
   onExport: async () => {
     const png = await graph.exportPng();
     if (png) download(png, "bluegraph.png");
   },
+});
+
+mountSettingsMenu(top, store, {
+  look: graph.look,
+  onLookChange: (look) => {
+    graph.setLook(look);
+    lookControls.setLook(look);
+    panel.dataset.look = look;
+  },
+  drawSpeed,
+  onDrawSpeedChange: (speed) => (drawSpeed = speed),
+  parameterSpeed,
+  onParameterSpeedChange: (speed) => (parameterSpeed = speed),
 });
 
 // Last in the panel: it stays at the panel's bottom edge while an expression field has the focus.

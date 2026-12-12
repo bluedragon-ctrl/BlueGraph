@@ -27,7 +27,7 @@ export interface PencilResult {
 
 export interface PencilClient {
   /** `onProgress` gets the picture so far (the caller closes the bitmap) for "draw" requests. */
-  render(scene: Scene, size: PencilSize, purpose: PencilPurpose, onProgress?: (bitmap: ImageBitmap) => void): Promise<PencilResult | null>;
+  render(scene: Scene, size: PencilSize, purpose: PencilPurpose, onProgress?: (bitmap: ImageBitmap) => void, drawMs?: number): Promise<PencilResult | null>;
   dispose(): void;
 }
 
@@ -59,11 +59,11 @@ export function createPencilClient(worker: WorkerLike): PencilClient {
   });
 
   return {
-    render(scene, size, purpose, onProgress) {
+    render(scene, size, purpose, onProgress, drawMs) {
       const id = nextId++;
       return new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject, onProgress });
-        worker.postMessage({ id, purpose, scene, ...size });
+        worker.postMessage({ id, purpose, scene, ...size, ...(drawMs ? { drawMs } : {}) });
       });
     },
     dispose() {
