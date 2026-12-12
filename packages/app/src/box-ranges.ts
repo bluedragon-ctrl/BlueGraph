@@ -59,10 +59,6 @@ export function mountBoxRanges(container: HTMLElement, store: SceneStore): () =>
     grid.append(row);
   }
 
-  const heading = doc.createElement("h2");
-  heading.className = "panel-heading";
-  heading.textContent = "View";
-
   const message = doc.createElement("p");
   message.className = "range-error";
   message.hidden = true;
@@ -85,7 +81,7 @@ export function mountBoxRanges(container: HTMLElement, store: SceneStore): () =>
   });
   buttons.append(equal, reset);
 
-  section.append(heading, grid, message, buttons);
+  section.append(grid, message, buttons);
   container.append(section);
 
   function setMessage(text: string | null, key?: Key): void {

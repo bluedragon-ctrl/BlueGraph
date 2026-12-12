@@ -40,10 +40,6 @@ export function mountViewRanges(container: HTMLElement, store: SceneStore, optio
   section.className = "view-ranges";
   section.setAttribute("aria-label", "View");
 
-  const heading = doc.createElement("h2");
-  heading.className = "panel-heading";
-  heading.textContent = "View";
-
   const inputs = {} as Record<Key, HTMLInputElement>;
   const grid = doc.createElement("div");
   grid.className = "range-grid";
@@ -102,7 +98,7 @@ export function mountViewRanges(container: HTMLElement, store: SceneStore, optio
   reset.addEventListener("click", () => options.onEqualScale(DEFAULT_VIEW));
   buttons.append(equal, reset);
 
-  section.append(heading, grid, message, buttons);
+  section.append(grid, message, buttons);
   container.append(section);
 
   function setMessage(text: string | null, key?: Key): void {

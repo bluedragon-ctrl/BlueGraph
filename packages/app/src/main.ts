@@ -20,6 +20,7 @@ import { mountRegionList } from "./region-list.js";
 import { startPencilWorker } from "./pencil-client.js";
 import { SceneStore } from "./store.js";
 import { APP_TITLE } from "./title.js";
+import { mountViewPanel } from "./view-panel.js";
 import { mountViewRanges } from "./view-ranges.js";
 import "./styles.css";
 
@@ -53,7 +54,6 @@ mountPointList(flat, store);
 mountTangentList(flat, store);
 mountLabelList(flat, store);
 mountAddMenu(flat);
-mountViewRanges(flat, store, { onEqualScale: (view) => graph.fitView(view) });
 mountAnalysisPanel(flat, store);
 const space = panelGroup("3d");
 mountSurfaceList(space, store);
@@ -63,10 +63,21 @@ mountCutList(space, store);
 mountSliceList(space, store);
 mountConicList(space, store);
 mountAddMenu(space);
-mountBoxRanges(space, store);
+// The "View" panel, below the lists: the ranges of each dimension, the look and the grid.
+const view = mountViewPanel(panel, store, {
+  look: graph.look,
+  onLookChange: (look) => {
+    graph.setLook(look);
+    lookControls.setLook(look);
+    settings.setLook(look);
+    panel.dataset.look = look;
+  },
+});
+mountViewRanges(view.flat, store, { onEqualScale: (v) => graph.fitView(v) });
+mountBoxRanges(view.space, store);
 const showGroups = () => {
-  flat.hidden = store.scene.dimension !== "2d";
-  space.hidden = store.scene.dimension !== "3d";
+  flat.hidden = view.flat.hidden = store.scene.dimension !== "2d";
+  space.hidden = view.space.hidden = store.scene.dimension !== "3d";
 };
 showGroups();
 store.subscribe((scene, previous) => {
@@ -76,7 +87,7 @@ store.subscribe((scene, previous) => {
 // The style menus of 3D items are for the clean look only.
 panel.dataset.look = graph.look;
 
-const lookControls = mountLookControls(panel, store, {
+const lookControls = mountLookControls(panel, {
   look: graph.look,
   onReplay: () => graph.replay(DRAW_MS[drawSpeed]),
   onExport: async () => {
@@ -85,13 +96,8 @@ const lookControls = mountLookControls(panel, store, {
   },
 });
 
-mountSettingsMenu(top, store, {
+const settings = mountSettingsMenu(top, store, {
   look: graph.look,
-  onLookChange: (look) => {
-    graph.setLook(look);
-    lookControls.setLook(look);
-    panel.dataset.look = look;
-  },
   drawSpeed,
   onDrawSpeedChange: (speed) => (drawSpeed = speed),
   parameterSpeed,
