@@ -27,7 +27,7 @@ that finishes the step.
 | Neatness | A slider from ruler-precise to loose sketch (hand wobble, overshoot, small gaps). |
 | Shading | Hatching, cross-hatching (tone = number of layers and density), smudged tone. |
 | Regions | A region item is either "between" two graphs `f` and `g` (whichever is on top; `g` defaults to 0, so "the area under f") or an inequality in y (`y > 2x + 1`, `x^2 < y <= x + 2`); both can be limited to an x-range, whose ends may be expressions in the parameters ("from 0 to a"; so may a function's domain). Each graph of a "between" region is either an expression text (`f`, `g`) or a function item named by id (`fId`, `gId`): then the region follows the function and stays inside its domain. Giving one drops the other. A tangent names its graph the same way (`fId` or `f`), at x = `at`, an expression that may use parameters. A function that a region or tangent names cannot be removed while they are there (MCP); in the app they show an error until another graph is picked. An inequality draws its boundary: dashed where strict, solid otherwise. Hatching is laid out on the page (45° by default) and anchored to the origin, so it moves with the graph. |
-| Clean ↔ pencil | "Pencil" or "Clean" is a viewing choice of the browser, not part of the scene. In the pencil look the clean drawing shows while the scene changes; the pencil picture is painted in a Web Worker after 250 ms without changes (and with no finger or button down) and fades in over it. On squared paper the axes lie on printed lines. |
+| Clean ↔ pencil | "Pencil" or "Clean" is a viewing choice of the browser, not part of the scene. In the pencil look the lite pencil drawing (the same strokes as plain canvas paths, a few milliseconds) shows while the scene changes; the full pencil picture is painted in a Web Worker after 250 ms without changes (and with no finger or button down) and fades in over it. On squared paper the axes lie on printed lines. |
 | View range | The 2D canvas shows exactly `scene.view` (x and y scales may differ). The app makes the scales equal when it first shows a scene and on "Reset view" / "Equal scale"; resizing keeps the scale and reveals more or less of the plane. |
 | Painting engine | Copy Vanbot's `packages/paint` into `packages/pencil`, noting the source commit (`bluedragon-ctrl/vanbot@5bfa49874e716e32a34ef820bf4c972a1403d901`). Free to tune it for graphs. |
 
@@ -42,9 +42,11 @@ geometry (polylines and polygons in world coordinates; 3D: mesh + camera)
    │  sketch: projection, visible lines / hidden lines, hand wobble (neatness),
    │          ruler-straight axes, hatch generation clipped to polygons, tone → hatching
    ▼
-strokes ──► CLEAN renderer: fast vector canvas; shown while dragging or orbiting
+strokes ──► LITE painter: the strokes as plain canvas paths, on the main thread;
+        │   shown in the pencil look while dragging or orbiting
         └─► PENCIL renderer: packages/pencil in a Web Worker (OffscreenCanvas);
             shown when interaction stops; optional "being drawn" animation
+(the CLEAN renderer draws the geometry directly, as a fast vector canvas: the clean look)
 ```
 
 Main rule: **Claude never draws strokes.** It edits the scene in maths
@@ -81,7 +83,7 @@ axes have the same scale.
 
 ### Known risks
 
-1. **Pencil rendering speed.** Measured: ~130 ms for 30 pencil strokes (warm, Node). A hatched region or a 3D surface needs hundreds to thousands of strokes. Mitigation: clean renderer while interacting, pencil in a worker after a short pause, cache per item, maybe a cheaper dedicated hatch-line renderer.
+1. **Pencil rendering speed.** Measured: ~130 ms for 30 pencil strokes (warm, Node). A hatched region or a 3D surface needs hundreds to thousands of strokes. Mitigation: lite pencil painter while interacting (step 16a: 25–100× faster than the brush engine, 1–30 ms), pencil in a worker after a short pause, cache per item, maybe a cheaper dedicated hatch-line renderer.
 2. **Curves look too perfect.** The pencil engine draws exact paths; the sketch layer adds low-frequency wobble and overshoot driven by the neatness slider.
 3. **Hatching must stay inside regions.** Clip hatch lines to polygons (even-odd) before turning them into strokes; keep the engine's tapered ends.
 4. **Maths edge cases.** Breaks (`1/x`, `tan x`), domain gaps (`sqrt x`, `ln x`), very steep curves, friendly error messages.
@@ -148,4 +150,6 @@ axes have the same scale.
 
 ### Polish
 
+- [x] **16a. Pencil while interacting** – in the pencil look, dragging, zooming, turning a 3D graph and moving sliders show a cheap pencil drawing instead of the clean one, so the look does not jump between styles.
+  Done as: `paintLite` / `renderLite` (`packages/sketch/src/pencil/lite.ts`) paint the `PencilDrawing` of `sketchScene` (the same seeded strokes the brush engine paints) as plain canvas paths: fainter and a little narrower than nominal (the engine lays down less graphite than a solid path), smudged tone clipped to its region, and a seeded grain tile on top. The graph canvas uses it in the pencil look (`graph.ts`); the full picture still comes from the worker once things are quiet and fades in over it without the lines moving. Measured (800×600, Node): strokes 3–23 ms + lite paint 1–7 ms, against 350–3000 ms for the brush engine; in the browser 1–15 ms per frame. Reference images `lite-*.png`.
 - [ ] **17. Polish** – handwritten labels everywhere, keyboard shortcuts, undo/redo, save/load scene JSON, SVG export, performance pass, user guide in README.
