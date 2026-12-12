@@ -668,6 +668,12 @@ select {
   width: 64px;
 }
 
+/* Two expression fields side by side (a range) share the row. */
+.an-at > .fn-field {
+  flex: 1;
+  min-width: 0;
+}
+
 /* --- analysis --- */
 
 .analysis {
@@ -739,6 +745,12 @@ select {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+
+.rv-volume {
+  margin-left: auto;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .so-field[hidden] {

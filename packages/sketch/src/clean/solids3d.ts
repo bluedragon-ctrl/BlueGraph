@@ -1,12 +1,40 @@
 /**
- * What the clean and the pencil look share about solids: the mesh seen from
+ * What the clean and the pencil look share about solids (basic solids and
+ * solids of revolution): the mesh seen from
  * the camera (which faces turn towards the viewer, tone per corner), the
  * rims and edges split into visible and hidden runs, silhouettes, and where
  * the letters at the corners go. The clean renderer draws these directly;
  * the pencil look takes the mesh into its depth buffer and decides what is
  * hidden from that, but uses the same lines and letters.
+ *
+ * Basic solids are convex, so a face that turns away from the viewer is
+ * hidden and an edge is seen when a face next to it is. A solid of
+ * revolution need not be convex (a bowl, a ring): it can hide parts of
+ * itself, so its lines are split by the depth of its own front instead.
  */
-import { clipPolylineToBox, clipSolidMesh, faceFacing, faceNormals, solidMesh, solidSilhouette, dot, type Projection, type Projected, type Scene, type SolidItem, type SolidMesh, type Vec3 } from "@bluegraph/core";
+import {
+  clipPolylineToBox,
+  clipSolidMesh,
+  faceNormals,
+  revolutionGeometry,
+  revolutionInside,
+  revolutionSilhouette,
+  sceneParams,
+  solidMesh,
+  solidSilhouette,
+  dot,
+  type Box,
+  type ExpressionError,
+  type Params,
+  type Projection,
+  type Projected,
+  type RevolutionItem,
+  type RevolutionShape,
+  type Scene,
+  type SolidItem,
+  type SolidMesh,
+  type Vec3,
+} from "@bluegraph/core";
 import { placeOutside, type BoxLabel } from "./render3d.js";
 
 /** Height of the letters at corners, in CSS pixels. */
@@ -33,14 +61,28 @@ export interface EdgeRun {
   visible: boolean;
 }
 
+/** A solid item: a basic solid or a solid of revolution. */
+export type BodyItem = SolidItem | RevolutionItem;
+
+/** A line that belongs to a solid but is not one of its edges: the generating curve of a solid of revolution (on its surface) and its axis (through it). */
+export interface BodyMark {
+  kind: "curve" | "axis";
+  /** On the screen, cut to the box. */
+  points: Projected[];
+}
+
 export interface SolidView {
-  item: SolidItem;
+  item: BodyItem;
+  /** Whether the solid is convex (a basic solid): then its faces turned towards the viewer do not cover each other. */
+  convex: boolean;
   mesh: SolidMesh;
   faces: ViewFace[];
   /** Edges and rims as runs; `visible` says whether a front-facing face touches the run. */
   runs: EdgeRun[];
-  /** Outlines of round solids (polylines on the screen). */
+  /** Outlines of round solids (polylines on the screen); for a solid of revolution only the parts it does not hide itself. */
   silhouettes: Projected[][];
+  /** Generating curve and axis of a solid of revolution. */
+  marks: BodyMark[];
   /** Letters at the corners, placed (see `viewSolids`). */
   labels: BoxLabel[];
   /** The lettered corners: where they are on the screen and which way is away from the middle of the solid. */
@@ -66,7 +108,9 @@ export interface Corner {
  */
 export interface Body {
   faces: Projected[][];
-  grid?: { x0: number; y0: number; width: number; height: number; depth: Float32Array };
+  /** Side of a grid cell in pixels (default 1); coarser for solids of revolution, whose many faces are slow to rasterise on every frame. */
+  cell?: number;
+  grid?: { x0: number; y0: number; width: number; height: number; cell: number; depth: Float32Array };
 }
 
 /** Darkness for a light that falls `lit` (0 … 1) straight onto a place: 1 is fully lit (bright), 0 is in shadow (dark). */
@@ -96,13 +140,47 @@ export function halfBox(p: Projection): Vec3 {
   return [(box.xMax - box.xMin) / 2, (box.yMax - box.yMin) / 2, (box.zMax - box.zMin) / 2];
 }
 
-/** The visible solids of a scene. */
-export function solidsOf(scene: Scene): SolidItem[] {
-  return scene.items.filter((i): i is SolidItem => i.kind === "solid" && i.visible);
+/** The visible solids of a scene, solids of revolution included. */
+export function solidsOf(scene: Scene): BodyItem[] {
+  return scene.items.filter((i): i is BodyItem => (i.kind === "solid" || i.kind === "revolution") && i.visible);
 }
 
 /** Whether a solid gets letters at its corners. */
-const lettered = (item: SolidItem) => item.labels && item.shape !== "sphere" && item.shape !== "cylinder";
+const lettered = (item: BodyItem) => item.kind === "solid" && item.labels && item.shape !== "sphere" && item.shape !== "cylinder";
+
+/** A solid of revolution, cut to the box (cached: orbiting only changes the camera). */
+interface RevolutionBody {
+  shape: RevolutionShape;
+  mesh: SolidMesh;
+}
+
+const revolutionCache = new Map<string, { ok: true; body: RevolutionBody } | { ok: false; error: ExpressionError }>();
+const REVOLUTION_CACHE_SIZE = 16;
+
+/** The solid of revolution of `item` cut to `box`, or the problem with its texts. */
+export function revolutionBody(item: RevolutionItem, box: Box, params: Params): { ok: true; body: RevolutionBody } | { ok: false; error: ExpressionError } {
+  const key = JSON.stringify([item.expr, item.from, item.to, item.axis, box, params]);
+  let entry = revolutionCache.get(key);
+  if (entry) {
+    revolutionCache.delete(key);
+  } else {
+    const g = revolutionGeometry(item, params);
+    entry = g.ok ? { ok: true, body: { shape: g.shape, mesh: clipSolidMesh(g.mesh, box, revolutionInside(g.shape)) } } : { ok: false, error: g.error };
+    if (revolutionCache.size >= REVOLUTION_CACHE_SIZE) revolutionCache.delete(revolutionCache.keys().next().value!);
+  }
+  revolutionCache.set(key, entry);
+  return entry;
+}
+
+/** The solids of revolution of a scene that cannot be drawn, with the reason. */
+export function bodyErrors(scene: Scene): { id: string; error: ExpressionError }[] {
+  const params = sceneParams(scene);
+  return solidsOf(scene).flatMap((item) => {
+    if (item.kind !== "revolution") return [];
+    const body = revolutionBody(item, scene.box, params);
+    return body.ok ? [] : [{ id: item.id, error: body.error }];
+  });
+}
 
 /**
  * The visible solids of a scene seen through `p`, with their letters placed.
@@ -115,54 +193,157 @@ const lettered = (item: SolidItem) => item.labels && item.shape !== "sphere" && 
  */
 export function viewSolids(scene: Scene, p: Projection, light: Vec3, taken: readonly BoxLabel[] = []): SolidView[] {
   let primes = 0;
-  const views = solidsOf(scene).map((item) => {
-    const view = viewSolid(item, p, light, "'".repeat(primes));
+  const params = sceneParams(scene);
+  const views = solidsOf(scene).flatMap((item) => {
+    const view = viewSolid(item, p, light, "'".repeat(primes), params);
     if (lettered(item)) primes++;
-    return view;
+    return view ? [view] : [];
   });
   placeCornerLabels(views, taken);
   return views;
 }
 
-/** Looks at a solid through `p`; `light` is the direction of the light in normalized coordinates; `mark` goes after each letter. */
-export function viewSolid(item: SolidItem, p: Projection, light: Vec3, mark = ""): SolidView {
-  // Like surfaces, solids are cut at the walls of the box.
-  const mesh = clipSolidMesh(solidMesh(item), p.box);
+/**
+ * Looks at a solid through `p`; `light` is the direction of the light in
+ * normalized coordinates; `mark` goes after each letter. A solid of
+ * revolution whose texts cannot be read (see `bodyErrors`) gives null.
+ */
+export function viewSolid(item: SolidItem, p: Projection, light: Vec3, mark?: string, params?: Params): SolidView;
+export function viewSolid(item: BodyItem, p: Projection, light: Vec3, mark?: string, params?: Params): SolidView | null;
+export function viewSolid(item: BodyItem, p: Projection, light: Vec3, mark = "", params: Params = {}): SolidView | null {
+  let mesh: SolidMesh;
+  let shape: RevolutionShape | null = null;
+  if (item.kind === "revolution") {
+    const body = revolutionBody(item, p.box, params);
+    if (!body.ok) return null;
+    ({ mesh, shape } = body.body);
+  } else {
+    // Like surfaces, solids are cut at the walls of the box.
+    mesh = clipSolidMesh(solidMesh(item), p.box);
+  }
   const half = halfBox(p);
   const projected = mesh.vertices.map(([x, y, z]) => p.project(x, y, z));
-  const faces: ViewFace[] = mesh.faces.map((face) => ({
-    corners: face.corners,
-    points: face.corners.map((i) => projected[i]!),
-    darkness: faceNormals(mesh, face, half).map((n) => solidDarkness(n, light)),
-    facing: faceFacing(mesh, face, half, p.toViewer),
-  }));
+  const faces: ViewFace[] = mesh.faces.map((face) => {
+    const normals = faceNormals(mesh, face, half);
+    // As `faceFacing`, without working out the normals again.
+    const facing = normals.reduce((sum, n) => sum + dot(n, p.toViewer), 0) / normals.length;
+    return { corners: face.corners, points: face.corners.map((i) => projected[i]!), darkness: normals.map((n) => solidDarkness(n, light)), facing };
+  });
   const depth = projected.length === 0 ? 0 : projected.reduce((sum, q) => sum + q[2], 0) / projected.length;
   const corners = cornersOf(mesh, projected, mark);
+  const body: Body = { faces: faces.filter((f) => f.facing > 0).map((f) => f.points), ...(shape ? { cell: 2 } : {}) };
+  if (!shape) {
+    return {
+      item,
+      convex: true,
+      mesh,
+      faces,
+      runs: edgeRuns(mesh, faces, projected),
+      silhouettes: silhouettes(solidSilhouette(item as SolidItem, p.box, p.toViewer), p),
+      marks: [],
+      labels: corners.map((c) => cornerLabel(c, c.out)),
+      corners,
+      body,
+      depth,
+    };
+  }
+  const lines = (world: readonly Vec3[]) => clipPolylineToBox(world, p.box).map((line) => line.map(([x, y, z]) => p.project(x, y, z)));
+  const curve = item.kind === "revolution" && item.curve;
   return {
     item,
+    convex: false,
     mesh,
     faces,
-    runs: edgeRuns(mesh, faces, projected),
-    silhouettes: silhouettes(item, p),
-    labels: corners.map((c) => cornerLabel(c, c.out)),
-    corners,
-    body: { faces: faces.filter((f) => f.facing > 0).map((f) => f.points) },
+    runs: mesh.creases.flatMap((line) => splitByDepth(body, line.map((i) => projected[i]!))),
+    silhouettes: silhouettes(revolutionSilhouette(shape, p.box, p.toViewer), p).flatMap((line) => splitByDepth(body, line).flatMap((run) => (run.visible ? [run.points] : []))),
+    marks: curve
+      ? [
+          ...lines(shape.curve).map((points) => ({ kind: "curve" as const, points })),
+          ...lines(shape.axisLine).map((points) => ({ kind: "axis" as const, points })),
+        ]
+      : [],
+    labels: [],
+    corners: [],
+    body,
     depth,
   };
 }
 
+/** How much nearer (in box half-sides) a body's front must be to hide a point of a line. */
+const HIDE_BIAS = 0.035;
+/** Distance between depth tests along a line, in pixels. */
+const DEPTH_STEP = 2;
+
+/**
+ * A polyline on the screen split into runs that `body` hides (its front is
+ * clearly nearer) and runs it does not. As in the pencil look, the farthest
+ * of the pixels around a point decides, so a line along the border of the
+ * body stays seen.
+ */
+export function splitByDepth(body: Body, points: readonly Projected[]): EdgeRun[] {
+  const hiddenAt = (x: number, y: number, depth: number) => {
+    let blocker = Infinity;
+    const cell = body.cell ?? 1;
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const d = frontDepth(body, x + dx * cell, y + dy * cell);
+        blocker = Math.min(blocker, d ?? -Infinity);
+      }
+    }
+    return blocker > depth + HIDE_BIAS;
+  };
+  const runs: EdgeRun[] = [];
+  let current: EdgeRun | null = null;
+  // The line's own points, and where it goes behind the body or comes out.
+  const add = (q: Projected, visible: boolean) => {
+    if (!current || current.visible !== visible) {
+      const last = current?.points[current.points.length - 1];
+      current = { points: last ? [last] : [], visible };
+      runs.push(current);
+    }
+    current.points.push(q);
+  };
+  const first = points[0];
+  if (!first) return runs;
+  let state = !hiddenAt(first[0], first[1], first[2]);
+  add(first, state);
+  for (let i = 0; i + 1 < points.length; i++) {
+    const a = points[i]!;
+    const b = points[i + 1]!;
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / DEPTH_STEP));
+    let before: Projected = a;
+    for (let k = 1; k <= steps; k++) {
+      const t = k / steps;
+      const q: Projected = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+      const visible = !hiddenAt(q[0], q[1], q[2]);
+      if (visible !== state) {
+        // The run so far ends at the last sample of its kind; the next one starts there.
+        if (current!.points[current!.points.length - 1] !== before) current!.points.push(before);
+        add(q, visible);
+      } else if (k === steps) {
+        add(q, visible);
+      }
+      state = visible;
+      before = q;
+    }
+  }
+  return runs.filter((run) => run.points.length >= 2);
+}
+
 /** The depth of the front of a body at a point of the screen, or null where the body is not. */
 export function frontDepth(body: Body, x: number, y: number): number | null {
-  const grid = (body.grid ??= frontGrid(body.faces));
-  const ix = Math.floor(x) - grid.x0;
-  const iy = Math.floor(y) - grid.y0;
+  const grid = (body.grid ??= frontGrid(body.faces, body.cell ?? 1));
+  const ix = Math.floor(x / grid.cell) - grid.x0;
+  const iy = Math.floor(y / grid.cell) - grid.y0;
   if (ix < 0 || iy < 0 || ix >= grid.width || iy >= grid.height) return null;
   const d = grid.depth[iy * grid.width + ix]!;
   return d === -Infinity ? null : d;
 }
 
-/** Rasterises the front faces at one cell per pixel (tested at cell centres, a hair generously), nearest wins. */
-function frontGrid(faces: Projected[][]): NonNullable<Body["grid"]> {
+/** Rasterises the front faces into cells of `cell` pixels (tested at cell centres, a hair generously), nearest wins. */
+function frontGrid(screenFaces: Projected[][], cell: number): NonNullable<Body["grid"]> {
+  // In cell units.
+  const faces = cell === 1 ? screenFaces : screenFaces.map((face) => face.map(([x, y, d]): Projected => [x / cell, y / cell, d]));
   let minX = Infinity;
   let maxX = -Infinity;
   let minY = Infinity;
@@ -175,7 +356,7 @@ function frontGrid(faces: Projected[][]): NonNullable<Body["grid"]> {
       maxY = Math.max(maxY, y);
     }
   }
-  if (!(maxX >= minX)) return { x0: 0, y0: 0, width: 0, height: 0, depth: new Float32Array(0) };
+  if (!(maxX >= minX)) return { x0: 0, y0: 0, width: 0, height: 0, cell, depth: new Float32Array(0) };
   const x0 = Math.floor(minX);
   const y0 = Math.floor(minY);
   const width = Math.floor(maxX) - x0 + 1;
@@ -207,7 +388,7 @@ function frontGrid(faces: Projected[][]): NonNullable<Body["grid"]> {
       }
     }
   }
-  return { x0, y0, width, height, depth };
+  return { x0, y0, width, height, cell, depth };
 }
 
 /** Turns of the first direction tried for a letter, in degrees, in the order they are tried. */
@@ -300,8 +481,8 @@ function edgeRuns(mesh: SolidMesh, faces: ViewFace[], projected: Projected[]): E
   return runs;
 }
 
-function silhouettes(item: SolidItem, p: Projection): Projected[][] {
-  return solidSilhouette(item, p.box, p.toViewer)
+function silhouettes(lines: Vec3[][], p: Projection): Projected[][] {
+  return lines
     .flatMap((line) => clipPolylineToBox(line, p.box))
     .map((line) => line.map(([x, y, z]) => p.project(x, y, z)));
 }

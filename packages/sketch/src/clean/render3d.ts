@@ -8,7 +8,8 @@
  * meets a solid, its patches are placed by the solid's front (see
  * `placeAgainstSolids`); the pencil look of
  * step 13 uses a depth buffer. A solid is painted as a whole at its mean
- * depth: its faces that turn towards the viewer, then its edges, so solids
+ * depth: its faces that turn towards the viewer (back to front, for a solid
+ * of revolution, which may cover parts of itself), then its edges, so solids
  * in front cover the lines of those behind; the letters at the corners come last. Like the 2D renderer it only draws through the
  * structural canvas types, so it runs in the browser, in a worker and in Node,
  * and it is fast enough for every pointer move while orbiting.
@@ -33,7 +34,7 @@ import type { VectorContext2DLike } from "@bluegraph/pencil";
 import { textStrokes, textWidth } from "./glyphs.js";
 import { formatTick, niceStep, tickValues, type TickStep } from "./ticks.js";
 import type { CleanRenderResult, CleanTheme, ItemError } from "./render.js";
-import { dashPolyline, frontDepth, viewSolids, type SolidView } from "./solids3d.js";
+import { bodyErrors, dashPolyline, frontDepth, splitByDepth, viewSolids, type SolidView } from "./solids3d.js";
 
 /** Height of tick numbers and axis names in CSS pixels. */
 const FONT = 10;
@@ -162,6 +163,7 @@ export function drawScene3D(ctx: VectorContext2DLike, scene: Scene, size: Size, 
     const rgb = parseColor(item.color);
     for (const corners of geometry.patches) patches.push(shadePatch(p, light, corners, rgb));
   }
+  errors.push(...bodyErrors(scene));
   const solids = viewSolids(scene, p, light, box.labels);
   drawBackToFront(ctx, patches, solids);
   // Letters are placed clear of each other and, where they can be, of other solids; a corner hidden behind another solid has none. So they go on top.
@@ -339,7 +341,6 @@ function drawBackToFront(ctx: VectorContext2DLike, patches: Patch[], solids: Sol
       fillPatch(ctx, layer.patch);
       continue;
     }
-    // A solid is convex, so its faces turned towards the viewer do not cover each other.
     for (const patch of solidPatches(layer.solid)) fillPatch(ctx, patch);
     ctx.lineJoin = "round";
     drawSolidLines(ctx, layer.solid);
@@ -456,17 +457,20 @@ function splitPatch(patch: Patch): Patch[] {
   });
 }
 
-/** The faces of a solid that turn towards the viewer, lit like surfaces. */
+/** The faces of a solid that turn towards the viewer, lit like surfaces; back to front where the solid is not convex (a convex solid's front faces do not cover each other). */
 function solidPatches(view: SolidView): Patch[] {
   const rgb = parseColor(view.item.color);
-  return view.faces
+  const patches = view.faces
     .filter((face) => face.facing > 0)
     .map((face) => {
       const tone = face.darkness.reduce((a, b) => a + b, 0) / face.darkness.length;
       const k = 1 - 0.5 * tone;
       const fill = css(rgb.map((v) => v * k + (255 - v * k) * 0.35 * (1 - tone)) as [number, number, number]);
-      return { points: face.points, depth: view.depth, fill, mesh: fill };
+      const depth = view.convex ? view.depth : face.points.reduce((sum, q) => sum + q[2], 0) / face.points.length;
+      return { points: face.points, depth, fill, mesh: fill };
     });
+  if (!view.convex) patches.sort((a, b) => a.depth - b.depth);
+  return patches;
 }
 
 /** Edges and rims of a solid (hidden ones dashed) and the outlines of round ones, in a darker shade of its colour. */
@@ -487,6 +491,52 @@ function drawSolidLines(ctx: VectorContext2DLike, view: SolidView): void {
   }
   ctx.stroke();
   ctx.globalAlpha = 1;
+  drawMarks(ctx, view);
+}
+
+/** Length of the long dash, the gaps and the dot of the axis line (dash-dot, as in technical drawing). */
+export const AXIS_DASH = [14, 3, 1, 3] as const;
+
+/** A polyline cut into the dashes and dots of an axis line. */
+export function dashDotPolyline(points: readonly (readonly number[])[]): [number, number][][] {
+  const [long, gap, dot] = AXIS_DASH;
+  // A dash-dot is a dash of `long`, then a dot: a dash of `dot` with gaps either side.
+  const out: [number, number][][] = [];
+  const pieces = dashPolyline(points, long + gap + dot, gap);
+  for (const piece of pieces) {
+    // Each piece of length long + gap + dot is split into the long dash and the dot.
+    const dashes = dashPolyline(piece, long, gap);
+    out.push(...dashes);
+  }
+  return out;
+}
+
+/** The generating curve of a solid of revolution (graphite, firm where seen, dashed behind the solid) and its axis (dash-dot, dashed inside). */
+function drawMarks(ctx: VectorContext2DLike, view: SolidView): void {
+  if (view.marks.length === 0) return;
+  const ink = "rgb(56, 56, 60)";
+  for (const mark of view.marks) {
+    const runs = splitByDepth(view.body, mark.points);
+    const curve = mark.kind === "curve";
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = curve ? 1.8 : 0.9;
+    ctx.beginPath();
+    for (const run of runs) {
+      if (!run.visible) continue;
+      if (curve) polyline(ctx, run.points);
+      else for (const dash of dashDotPolyline(run.points)) polyline(ctx, dash);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 0.6;
+    ctx.lineWidth = curve ? 1.2 : 0.8;
+    ctx.beginPath();
+    for (const run of runs) {
+      if (run.visible) continue;
+      for (const dash of dashPolyline(run.points)) polyline(ctx, dash);
+    }
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
 }
 
 function polyline(ctx: VectorContext2DLike, points: readonly (readonly number[])[]): void {

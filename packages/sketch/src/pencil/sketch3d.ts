@@ -16,9 +16,9 @@
  */
 import { dot, normalizeVector, sceneParams, type Box, type Projected, type Projection, type Scene, type ShadingStyle, type SurfaceGrid, type Vec2, type Vec3 } from "@bluegraph/core";
 import type { SanitizedStroke } from "@bluegraph/pencil";
-import { boxLayout, cachedSurface, lightDirection, newellNormal, type ScreenLine } from "../clean/render3d.js";
+import { boxLayout, cachedSurface, dashDotPolyline, lightDirection, newellNormal, type ScreenLine } from "../clean/render3d.js";
 import type { ItemError } from "../clean/render.js";
-import { darkness as toneOf1, dashPolyline, viewSolids, type SolidView } from "../clean/solids3d.js";
+import { bodyErrors, darkness as toneOf1, dashPolyline, viewSolids, type SolidView } from "../clean/solids3d.js";
 import { pageDirection } from "../shading.js";
 import { handCurve, handLine, rulerLine } from "./hand.js";
 import { createRng, hashString, mixSeed, type Rng } from "./random.js";
@@ -91,6 +91,7 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
   const surfaces: Surface[] = [];
   const wires: { surface: Surface; lines: Vec3[][] }[] = [];
   const bodies: { surface: Surface; index: number; view: SolidView }[] = [];
+  errors.push(...bodyErrors(scene));
   const views = new Map(viewSolids(scene, p, light, box.labels).map((view) => [view.item.id, view]));
   for (const item of scene.items) {
     const view = views.get(item.id);
@@ -151,6 +152,7 @@ export function sketchScene3D(scene: Scene, options: PencilOptions, theme: Penci
   for (const { surface, index, view } of bodies) {
     const rng = rngFor(`solid:${surface.item.id}`);
     drawSolidLines(raster, index, view, surface.item.color, theme, looseness, rng, (pts, pen) => add(pts, pen, rng));
+    drawMarks(raster, view, theme, looseness, rng, (pts, pen) => add(pts, pen, rng));
     const pen = { color: theme.graphite, width: theme.labelWidth, opacity: 0.9 };
     for (const label of view.labels) handwrite(label, pen, looseness, rng, (pts) => add(pts, pen, rng));
   }
@@ -562,7 +564,27 @@ function drawSolidLines(r: Raster, index: number, view: SolidView, color: string
       }
     }
   }
+  // A convex solid's outline lies on its outermost pixels, which must not hide it; a solid of revolution can hide parts of its own outline.
   for (const line of view.silhouettes) {
-    for (const points of splitVisibility(r, line, index).seen) stroke(points, seenPen);
+    for (const points of splitVisibility(r, line, view.convex ? index : NO_ITEM).seen) stroke(points, seenPen);
+  }
+}
+
+/** The generating curve of a solid of revolution (graphite, free-hand, dashed where hidden) and its axis (dash-dot along a ruler, dashed inside the solid). */
+function drawMarks(r: Raster, view: SolidView, theme: PencilTheme, looseness: number, rng: Rng, add: (points: Vec2[], pen: Pen) => void): void {
+  const curvePen: Pen = { color: theme.graphite, width: theme.curveWidth * 1.1, opacity: 0.95 };
+  const axisPen: Pen = { color: theme.graphite, width: theme.axisWidth * 0.7, opacity: 0.85 };
+  const hiddenPen: Pen = { color: theme.graphite, width: theme.axisWidth * 0.6, opacity: 0.5 };
+  const piece = (points: Vec2[], pen: Pen) => {
+    if (points.length === 2) add(handLine(points[0]!, points[1]!, { looseness, rng }), pen);
+    else for (const part of handCurve(points, { looseness, rng })) add(part, pen);
+  };
+  for (const mark of view.marks) {
+    const { seen: shown, hidden } = splitVisibility(r, mark.points, NO_ITEM);
+    for (const points of shown) {
+      if (mark.kind === "curve") for (const part of handCurve(points, { looseness, rng })) add(part, curvePen);
+      else for (const dash of dashDotPolyline(points)) piece(dash, axisPen);
+    }
+    for (const points of hidden) for (const dash of dashPolyline(points)) piece(dash, hiddenPen);
   }
 }

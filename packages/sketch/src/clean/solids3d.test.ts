@@ -1,6 +1,6 @@
 import { createProjection, parseScene, type SolidItem } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
-import { darkness, dashPolyline, frontDepth, solidDarkness, solidsOf, viewSolid, viewSolids } from "./solids3d.js";
+import { bodyErrors, darkness, dashPolyline, frontDepth, solidDarkness, solidsOf, splitByDepth, viewSolid, viewSolids } from "./solids3d.js";
 import { boxLayout, lightDirection as light3d } from "./render3d.js";
 
 const solid = (shape: SolidItem["shape"], extra: object = {}): SolidItem => ({ id: "b", kind: "solid", shape, x: 0, y: 0, z: 0, labels: true, color: "#1f5fbf", style: "crosshatch", visible: true, ...extra }) as SolidItem;
@@ -144,5 +144,54 @@ describe("corner letters", () => {
     expect(front).not.toBeNull();
     expect(front!).toBeGreaterThan(middle[2]);
     expect(frontDepth(view.body, 2, 2)).toBeNull();
+  });
+});
+
+describe("solids of revolution", () => {
+  const sceneOf = (items: object[], camera = { azimuth: -60, elevation: 25, zoom: 1 }) => {
+    const parsed = parseScene({ dimension: "3d", box: { xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: -4, zMax: 4 }, camera, items });
+    if (!parsed.ok) throw new Error(parsed.errors.join());
+    return parsed.scene;
+  };
+  const viewOf = (scene: ReturnType<typeof sceneOf>) => {
+    const q = createProjection(scene.box, scene.camera, 400, 400);
+    return { q, views: viewSolids(scene, q, light3d(q)) };
+  };
+
+  it("are not convex, carry the generating curve and the axis, and have no letters", () => {
+    const { views } = viewOf(sceneOf([{ id: "v", kind: "revolution", expr: "2 + sin(1.5x)", from: "-3", to: "3" }]));
+    const [view] = views;
+    expect(view!.convex).toBe(false);
+    expect(view!.marks.map((m) => m.kind)).toEqual(["curve", "axis"]);
+    expect(view!.labels).toEqual([]);
+    // Two outlines along the solid.
+    expect(view!.silhouettes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("hide the axis inside themselves, but not where it sticks out at the near end", () => {
+    const { views } = viewOf(sceneOf([{ id: "v", kind: "revolution", expr: "2", from: "-2", to: "2" }]));
+    const axis = views[0]!.marks.find((m) => m.kind === "axis")!;
+    const runs = splitByDepth(views[0]!.body, axis.points);
+    expect(runs.some((r) => !r.visible)).toBe(true);
+    // The viewer is on the +x side: the end beyond x = 2 is seen.
+    expect(runs.at(-1)!.visible).toBe(true);
+  });
+
+  it("hide part of themselves: the inner rim of a ring around the y-axis is dashed", () => {
+    const { views } = viewOf(sceneOf([{ id: "v", kind: "revolution", expr: "2", from: "1", to: "3", axis: "y" }], { azimuth: 30, elevation: 25, zoom: 1 }));
+    const view = views[0]!;
+    // Four rims: inner and outer, at both ends; parts of the inner ones are behind the outer wall.
+    expect(view.runs.some((r) => !r.visible)).toBe(true);
+    expect(view.runs.some((r) => r.visible)).toBe(true);
+  });
+
+  it("leave out one whose texts cannot be read, and report it", () => {
+    const scene = sceneOf([
+      { id: "bad", kind: "revolution", expr: "2*(x" },
+      { id: "good", kind: "revolution", expr: "1" },
+    ]);
+    expect(viewOf(scene).views.map((v) => v.item.id)).toEqual(["good"]);
+    expect(bodyErrors(scene).map((e) => e.id)).toEqual(["bad"]);
+    expect(solidsOf(scene).map((s) => s.id)).toEqual(["bad", "good"]);
   });
 });

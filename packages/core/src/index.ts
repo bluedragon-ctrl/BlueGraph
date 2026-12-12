@@ -15,7 +15,12 @@ export {
   SOLID_SHAPES,
   SolidItemSchema,
   SolidShapeSchema,
+  REVOLUTION_DEFAULTS,
+  RevolutionItemSchema,
+  type RevolutionAxis,
+  type RevolutionItem,
   dimensionProblem,
+  itemNoun,
   kindFitsDimension,
   type Box,
   type Camera,
@@ -129,6 +134,7 @@ export {
   newRegion,
   newSurface,
   newSolid,
+  newRevolution,
   solidProblems,
   newTangent,
   patchFields,
@@ -150,6 +156,7 @@ export {
   type RegionInput,
   type SurfaceInput,
   type SolidInput,
+  type RevolutionInput,
   type TangentInput,
 } from "./edit.js";
 export {
@@ -174,3 +181,19 @@ export {
 export { curveGeometry, curveFieldErrors, equationExpression, itemCurve, marchingSquares, sampleParametric, type CurveField, type CurveGeometry } from "./curves.js";
 
 export { clipPolylineToBox, clipSolidMesh, faceFacing, faceNormals, regularPolygon, solidMesh, solidSilhouette, solidSpec, type SolidFace, type SolidMesh, type SolidSpec } from "./solids.js";
+export {
+  AXIS_FRAMES,
+  insideProfile,
+  revolutionFieldErrors,
+  revolutionGeometry,
+  revolutionInside,
+  revolutionMesh,
+  revolutionShape,
+  revolutionSilhouette,
+  revolutionVolume,
+  type AxisFrame,
+  type ProfilePoint,
+  type RevolutionField,
+  type RevolutionGeometry,
+  type RevolutionShape,
+} from "./revolution.js";

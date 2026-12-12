@@ -225,6 +225,24 @@ describe("curves", () => {
     expect(s.scene.items[0]).toMatchObject({ shape: "cylinder", radius: 2, labels: false });
   });
 
+  it("adds solids of revolution, tells their volume and explains ranges it cannot use", () => {
+    const s = new GraphSession();
+    expect(errorsOf(s.addRevolution({ expr: "x" }))[0]).toMatch(/A solid of revolution belongs to a 3D graph/);
+    s.newGraph({ dimension: "3d" });
+    expect(errorsOf(s.addRevolution({}))[0]).toMatch(/Give f/);
+    expect(s.addRevolution({ expr: "x", to: 3 })).toMatchObject({
+      ok: true,
+      id: "v1",
+      message: "Added v1: solid of revolution of y = x for 0 ≤ x ≤ 3 around the x-axis (#1f5fbf, volume ≈ 28.27).",
+    });
+    expect(s.scene.items[0]).toMatchObject({ kind: "revolution", from: "0", to: "3", axis: "x", curve: true });
+    expect(errorsOf(s.addRevolution({ expr: "x", from: -1, to: 1, axis: "y" }))[0]).toMatch(/^v2: from "-1": Around the y-axis the range must stay on one side of x = 0/);
+    expect(errorsOf(s.addRevolution({ expr: "sqrt(x)", from: -1 }))[0]).toMatch(/not defined everywhere/);
+    expect(errorsOf(s.updateItem("v1", { to: "-2" }))[0]).toMatch(/must end after it starts/);
+    expect(s.updateItem("v1", { axis: "y", curve: false })).toMatchObject({ ok: true, message: expect.stringContaining("around the y-axis") });
+    expect(errorsOf(s.updateItem("v1", { shape: "cube" }))[0]).toMatch(/A solid of revolution has no field "shape"/);
+  });
+
   it("keeps 2D and 3D items apart", () => {
     const s = new GraphSession();
     expect(s.addSurface({ expr: "x*y" })).toEqual({ ok: false, errors: ['A surface belongs to a 3D graph; start one with new_graph and dimension "3d".'] });
