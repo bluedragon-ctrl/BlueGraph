@@ -296,6 +296,35 @@ export function revolutionInside(shape: RevolutionShape): (p: Vec3) => number {
 }
 
 /**
+ * The exact inside test of a solid of revolution, from f itself rather than
+ * the sampled profile (null when its texts cannot be read). Around the
+ * x-axis a point is inside when a ≤ x ≤ b and its distance from the axis is
+ * at most |f(x)|; around the y-axis when the point of the curve's side at
+ * the same distance from the axis, x₀, is in the range and y lies between
+ * 0 and f(x₀).
+ */
+export function revolutionContains(item: RevolutionItem, params: Params = {}): ((p: Vec3) => boolean) | null {
+  const read = readItem(item, params);
+  if (!read.ok) return null;
+  const { f, a, b } = read;
+  if (item.axis === "x") {
+    return ([x, y, z]) => {
+      if (!(x >= a && x <= b)) return false;
+      const fx = Math.abs(f(x));
+      return Number.isFinite(fx) && Math.hypot(y, z) <= fx;
+    };
+  }
+  // The range lies on one side of x = 0 (see readItem).
+  const side = b <= 0 ? -1 : 1;
+  return ([x, y, z]) => {
+    const x0 = side * Math.hypot(x, z);
+    if (!(x0 >= a && x0 <= b)) return false;
+    const fx = f(x0);
+    return Number.isFinite(fx) && y >= Math.min(0, fx) && y <= Math.max(0, fx);
+  };
+}
+
+/**
  * The outline of the solid for a viewer who looks along `toViewer` (in the
  * box's normalized coordinates, as in `Projection`): the lines on the curved
  * parts where the surface turns away from the viewer. As for the basic

@@ -195,11 +195,12 @@ export {
 } from "./space.js";
 export { curveGeometry, curveFieldErrors, equationExpression, itemCurve, marchingSquares, sampleParametric, type CurveField, type CurveGeometry } from "./curves.js";
 
-export { clipPolylineToBox, clipSolidMesh, faceFacing, faceNormals, regularPolygon, solidMesh, solidSilhouette, solidSpec, type SolidFace, type SolidMesh, type SolidSpec } from "./solids.js";
+export { clipPolylineToBox, clipSolidMesh, faceFacing, faceNormals, regularPolygon, solidContains, solidMesh, solidSilhouette, solidSpec, type SolidFace, type SolidMesh, type SolidSpec } from "./solids.js";
 export {
   AXIS_FRAMES,
   insideProfile,
   revolutionFieldErrors,
+  revolutionContains,
   revolutionGeometry,
   revolutionInside,
   revolutionMesh,
@@ -213,16 +214,21 @@ export {
   type RevolutionShape,
 } from "./revolution.js";
 export {
+  CONIC_CURVES,
+  PARABOLA_TOLERANCE,
   SECTION_TARGETS,
   coneHalfAngle,
   conicCone,
   conicFrame,
+  conicCurve,
   conicGeometry,
+  conicPlaneTilt,
   conicTilt,
   conicType,
   cutGeometry,
   cutPlane,
   cutTargetMesh,
+  exactSectionArea,
   planeBasis,
   planeEquation,
   planeFromEquation,
@@ -240,6 +246,7 @@ export {
   splitList,
   type ConicFrame,
   type ConicGeometry,
+  type ConicCurve,
   type ConicType,
   type CutGeometry,
   type CutTarget,

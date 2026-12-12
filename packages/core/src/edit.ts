@@ -12,7 +12,7 @@ import { curveFieldErrors, type CurveField } from "./curves.js";
 import { parseInequality } from "./inequality.js";
 import { compileSurface } from "./space.js";
 import { revolutionFieldErrors, type RevolutionField } from "./revolution.js";
-import { conicTilt, sectionFieldErrors, type SectionField } from "./sections.js";
+import { conicCurve, conicTilt, sectionFieldErrors, type SectionField } from "./sections.js";
 import { nextColor, nextItemId, nextParameterName } from "./naming.js";
 import type { RegionField } from "./region.js";
 import {
@@ -22,6 +22,7 @@ import {
   REVOLUTION_DEFAULTS,
   SolidItemSchema,
   REGION_DEFAULTS,
+  type ConicSection,
   type Domain,
   type FunctionItem,
   type ImplicitItem,
@@ -587,6 +588,11 @@ export function patchItem(item: Item, patch: ItemPatch): Item {
     else if (key === "at" && item.kind === "section") next.at = String(value);
     else if (key === "points") next.points = (value as Point3[]).map((p) => [...p]);
     else next[key] = value;
+  }
+  if (item.kind === "section" && item.shape === "conic" && patch.tilt === undefined && (patch.height !== undefined || patch.radius !== undefined)) {
+    // A plane chosen for a curve (a parabola, say) keeps giving that curve when the cone changes.
+    const curve = conicCurve(item);
+    if (curve) next.tilt = conicTilt(next as ConicSection, curve);
   }
   if (item.kind === "parameter" && patch.value === undefined) {
     // Narrowing the slider's range pulls the value in.

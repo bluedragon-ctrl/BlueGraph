@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createScene, SceneSchema, type ConicSection, type CutSection, type Scene, type SliceSection, type SolidItem } from "./scene.js";
+import { createScene, SceneSchema, type ConicSection, type CutSection, type RevolutionItem, type Scene, type SliceSection, type SolidItem } from "./scene.js";
 import { addItem, itemErrors, newSection, newSolid, newSurface, patchItem } from "./edit.js";
 import {
+  conicCurve,
   conicGeometry,
+  conicPlaneTilt,
   conicTilt,
   conicType,
   cutGeometry,
@@ -153,6 +155,57 @@ describe("plane cuts", () => {
   });
 });
 
+describe("areas of sections of round solids", () => {
+  const scene = createScene("3d");
+  const area = (target: SolidItem | RevolutionItem, equation: string) => {
+    const item = newSection(addItem(scene, target), { shape: "cut", of: target.id, equation }) as CutSection;
+    const g = cutGeometry(item, target, cutTargetMesh(target, box)!, {}, box);
+    if (!g.ok) throw new Error("no cut");
+    return g.cut.area;
+  };
+  const near = (actual: number, expected: number) => expect(Math.abs(actual - expected) / expected).toBeLessThan(2e-5);
+  const revolution = (fields: Partial<RevolutionItem>): RevolutionItem => ({
+    id: "v1", kind: "revolution", expr: "sqrt(x)", from: "0", to: "2", axis: "x", curve: true, color: "#1f5fbf", style: "crosshatch", visible: true, ...fields,
+  });
+
+  it("gives a cylinder's circle and ellipse their exact areas (not the 48-gon's)", () => {
+    const cylinder = newSolid(scene, { shape: "cylinder", radius: 1, height: 3, id: "b1" });
+    near(area(cylinder, "z = 1"), Math.PI);
+    // Tilted by atan(1/2): an ellipse with semi-axes 1 and √1.25.
+    near(area(cylinder, "z = 1 + 0.5x"), Math.PI * Math.sqrt(1.25));
+    // Steeper, leaving through the top: the part of the disc with x ≤ 0.5, stretched by √2.
+    near(area(cylinder, "z = 2.5 + x"), (Math.PI - (Math.acos(0.5) - 0.5 * Math.sqrt(0.75))) * Math.SQRT2);
+  });
+
+  it("gives a sphere's and a cone's circles their exact areas", () => {
+    const sphere = newSolid(scene, { shape: "sphere", radius: 1.5, id: "b1" });
+    near(area(sphere, "z = 0.7"), Math.PI * (2.25 - 0.49));
+    near(area(sphere, "x + y + z = 1"), Math.PI * (2.25 - 1 / 3));
+    const cone = newSolid(scene, { shape: "cone", radius: 1, height: 3, id: "b1" });
+    near(area(cone, "z = 1.5"), Math.PI / 4);
+  });
+
+  it("measures only the part inside the box", () => {
+    // The top 0.5 of the sphere is beyond z = 5: a circle less the segment cut off.
+    const sphere = newSolid(scene, { shape: "sphere", radius: 1.5, z: 4.5, id: "b1" });
+    near(area(sphere, "x = 0"), 2.25 * Math.PI - (2.25 * Math.acos(1 / 3) - 0.5 * Math.sqrt(2)));
+  });
+
+  it("gives solids of revolution their exact areas", () => {
+    near(area(revolution({}), "x = 1"), Math.PI);
+    // Through the axis: the region between y = ±√x, 2 · ∫₀² √x dx.
+    near(area(revolution({}), "z = 0"), (4 / 3) * 2 ** 1.5);
+    // x² for x from 1 to 2 around the y-axis, at y = 2: the ring from x = √2 to x = 2.
+    near(area(revolution({ expr: "x^2", from: "1", to: "2", axis: "y" }), "y = 2"), 2 * Math.PI);
+    near(area(revolution({ expr: "1", from: "1", to: "2", axis: "y" }), "y = 0.5"), 3 * Math.PI);
+  });
+
+  it("leaves the areas of flat solids as they were", () => {
+    const item = cube();
+    near(area(item, "x + y + z = 1"), 3 * Math.sqrt(3));
+  });
+});
+
 describe("slices", () => {
   it("splits a list of values outside brackets", () => {
     expect(splitList("-2, log(8, 2); 3").map((p) => p.text.trim())).toEqual(["-2", "log(8, 2)", "3"]);
@@ -206,6 +259,36 @@ describe("conic sections", () => {
     expect(conicType(conic({ tilt: 20, distance: 0 }))).toBe("point");
     expect(conicType(conic({ tilt: 80, distance: 0 }))).toBe("two lines");
     for (const type of ["circle", "ellipse", "parabola", "hyperbola"] as const) expect(conicType(conic({ tilt: conicTilt(conic(), type) }))).toBe(type);
+  });
+
+  it("takes a tilt near the parabola's for the parabola, and draws it exactly", () => {
+    const exact = conicTilt(conic(), "parabola");
+    for (const tilt of [63.4, 63.43, 63.44, exact]) {
+      const item = conic({ tilt });
+      expect(conicType(item)).toBe("parabola");
+      expect(conicCurve(item)).toBe("parabola");
+      expect(conicPlaneTilt(item)).toBe(exact);
+      for (const line of conicGeometry(item).curves) {
+        for (const [x, y, z] of line) expect(Math.hypot(x, y)).toBeCloseTo((Math.abs(z) * item.radius) / item.height, 6);
+      }
+    }
+    expect(conicType(conic({ tilt: 63.3 }))).toBe("ellipse");
+    expect(conicType(conic({ tilt: 63.5 }))).toBe("hyperbola");
+    expect(conicCurve(conic({ tilt: 63.3 }))).toBeNull();
+  });
+
+  it("keeps the chosen curve when the cone changes", () => {
+    for (const curve of ["ellipse", "parabola", "hyperbola"] as const) {
+      const item = conic({ tilt: conicTilt(conic(), curve) });
+      const wider = patchItem(item, { radius: 3 }) as ConicSection;
+      expect(conicType(wider)).toBe(curve);
+      expect(wider.tilt).toBe(conicTilt(wider, curve));
+      const taller = patchItem(item, { height: 6, radius: 1 }) as ConicSection;
+      expect(conicType(taller)).toBe(curve);
+    }
+    // A tilt set by hand stays, and so does one given with the new size.
+    expect((patchItem(conic({ tilt: 40 }), { radius: 3 }) as ConicSection).tilt).toBe(40);
+    expect((patchItem(conic({ tilt: conicTilt(conic(), "parabola") }), { radius: 3, tilt: 10 }) as ConicSection).tilt).toBe(10);
   });
 
   it("cuts a circle of the right size", () => {

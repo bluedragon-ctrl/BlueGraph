@@ -88,6 +88,34 @@ export function solidMesh(item: SolidItem): SolidMesh {
   }
 }
 
+/**
+ * The exact inside test of a round solid (cylinder, cone, sphere), or null
+ * for a solid with flat faces, whose mesh is already exact. Used where the
+ * mesh's 48-sided rims would be too coarse, such as the area of a section.
+ */
+export function solidContains(item: SolidItem): ((p: Vec3) => boolean) | null {
+  const spec = solidSpec(item);
+  const r = spec.radius;
+  const h = spec.height;
+  const from = (p: Vec3): Vec3 => [p[0] - item.x, p[1] - item.y, p[2] - item.z];
+  switch (spec.shape) {
+    case "cylinder":
+      return (p) => {
+        const [x, y, z] = from(p);
+        return z >= 0 && z <= h && Math.hypot(x, y) <= r;
+      };
+    case "cone":
+      return (p) => {
+        const [x, y, z] = from(p);
+        return z >= 0 && z <= h && Math.hypot(x, y) <= r * (1 - z / h);
+      };
+    case "sphere":
+      return (p) => Math.hypot(...from(p)) <= r;
+    default:
+      return null;
+  }
+}
+
 /** Corners of a regular polygon of edge `side` around the origin, counter-clockwise; squares come out axis-parallel. */
 export function regularPolygon(n: number, side: number): [number, number][] {
   const r = side / (2 * Math.sin(Math.PI / n));
