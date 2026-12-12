@@ -107,6 +107,30 @@ describe("regionGeometry", () => {
     expect(total(g.polygons)).toBeCloseTo(4, 3);
   });
 
+  it("shades between functions named by id, inside their domains, over an x-range that may use parameters", () => {
+    const parsed = parseScene({
+      items: [
+        { id: "k", kind: "parameter", name: "k", value: 2 },
+        { id: "f1", kind: "function", expr: "x^2" },
+        { id: "f2", kind: "function", expr: "4", domain: { min: -1 } },
+        { id: "r", kind: "region", shape: "between", fId: "f1", domain: { min: 0, max: "k" } },
+        { id: "r2", kind: "region", shape: "between", fId: "f1", gId: "f2" },
+      ],
+    });
+    if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
+    const { items } = parsed.scene;
+    const under = regionGeometry(items[3] as RegionItem, VIEW, 500, 500, { k: 2 }, items);
+    // Under x^2 from 0 to 2: 8/3.
+    expect(under.ok && total(under.region.polygons)).toBeCloseTo(8 / 3, 3);
+    // Between x^2 and 4, only where f2 is defined (x ≥ -1): from -1 to 2, then 4 - x^2 < 0 beyond, still shaded up to x = 5.
+    const between = regionGeometry(items[4] as RegionItem, VIEW, 500, 500, { k: 2 }, items);
+    expect(between.ok && Math.min(...between.region.polygons.flatMap((p) => p.map((q) => q[0])))).toBeCloseTo(-1, 6);
+    const missing = regionGeometry({ ...(items[4] as RegionItem), gId: "nope" } as RegionItem, VIEW, 500, 500, {}, items);
+    expect(!missing.ok && missing.field).toBe("gId");
+    const unknown = regionGeometry(items[3] as RegionItem, VIEW, 500, 500, {}, items);
+    expect(!unknown.ok && unknown.field).toBe("max");
+  });
+
   it("draws the boundaries of inequalities, dashed where strict", () => {
     const g = shape({ shape: "inequality", inequality: "x^2 - 4 < y <= 2" });
     expect(g.boundaries.map((b) => b.dashed)).toEqual([true, false]);

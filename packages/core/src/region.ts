@@ -12,10 +12,11 @@
  * leaves the view. Open bounds and parts far above or below the view are cut
  * off at a small margin around the view, so the polygons stay small.
  */
-import { compileFunction, type ExpressionError, type Params } from "./expression.js";
+import { graphFunction, resolveDomain } from "./geometry.js";
+import { type ExpressionError, type Params } from "./expression.js";
 import { parseInequality } from "./inequality.js";
 import { sampleFunction } from "./sampling.js";
-import type { Domain, RegionItem } from "./scene.js";
+import type { Item, RegionItem } from "./scene.js";
 import type { Vec2, ViewRange } from "./view.js";
 
 export interface ShadeOptions {
@@ -23,7 +24,7 @@ export interface ShadeOptions {
   /** Screen size in pixels, which sets the sampling density. */
   width: number;
   height: number;
-  domain?: Domain;
+  domain?: { min?: number; max?: number };
   /** x of discontinuities of the bounds: the region is split there. */
   breaks?: readonly number[];
   /** Polygons are cut off this fraction of the view height above and below it (default 0.05). */
@@ -148,24 +149,31 @@ export interface RegionShape {
   boundaries: RegionBoundary[];
 }
 
-/** Which text of the item an error is in. */
-export type RegionField = "f" | "g" | "inequality";
+/** Which text of the item an error is in: an expression, a function id, or an end of the x-range. */
+export type RegionField = "f" | "g" | "fId" | "gId" | "inequality" | "min" | "max";
 
 export type RegionGeometry = { ok: true; region: RegionShape } | { ok: false; field: RegionField; error: ExpressionError };
 
-/** The polygons (and boundaries) of a region item for a view shown at `width` × `height` pixels. */
-export function regionGeometry(item: RegionItem, view: ViewRange, width: number, height: number, params: Params = {}): RegionGeometry {
-  const sample = (f: (x: number) => number) => sampleFunction(f, { view, width, height, domain: item.domain });
+/**
+ * The polygons (and boundaries) of a region item for a view shown at
+ * `width` × `height` pixels. `items` are the scene's items: the functions a
+ * region between graphs may name by id.
+ */
+export function regionGeometry(item: RegionItem, view: ViewRange, width: number, height: number, params: Params = {}, items: readonly Item[] = []): RegionGeometry {
+  const resolved = resolveDomain(item.domain, params);
+  if (!resolved.ok) return { ok: false, field: resolved.end, error: resolved.error };
+  const domain = resolved.domain;
+  const sample = (f: (x: number) => number) => sampleFunction(f, { view, width, height, domain });
 
   if (item.shape === "between") {
-    const f = compileFunction(item.f, params);
-    if (!f.ok) return { ok: false, field: "f", error: f.error };
-    const g = compileFunction(item.g.trim() === "" ? "0" : item.g, params);
-    if (!g.ok) return { ok: false, field: "g", error: g.error };
+    const f = graphFunction(item.fId, item.f, items, params);
+    if (!f.ok) return { ok: false, field: f.reference ? "fId" : "f", error: f.error };
+    const g = graphFunction(item.gId, item.g.trim() === "" ? "0" : item.g, items, params);
+    if (!g.ok) return { ok: false, field: g.reference ? "gId" : "g", error: g.error };
     const breaks = [...sample(f.f).breaks, ...sample(g.f).breaks];
     const lower = (x: number) => Math.min(f.f(x), g.f(x));
     const upper = (x: number) => Math.max(f.f(x), g.f(x));
-    return { ok: true, region: { polygons: shadeBetween(lower, upper, { view, width, height, domain: item.domain, breaks }), boundaries: [] } };
+    return { ok: true, region: { polygons: shadeBetween(lower, upper, { view, width, height, ...(domain ? { domain } : {}), breaks }), boundaries: [] } };
   }
 
   const parsed = parseInequality(item.inequality, params);
@@ -179,6 +187,6 @@ export function regionGeometry(item: RegionItem, view: ViewRange, width: number,
     breaks.push(...curve.breaks);
     boundaries.push({ segments: curve.segments, dashed: bound.strict });
   }
-  const polygons = shadeBetween(lower?.f ?? null, upper?.f ?? null, { view, width, height, domain: item.domain, breaks });
+  const polygons = shadeBetween(lower?.f ?? null, upper?.f ?? null, { view, width, height, ...(domain ? { domain } : {}), breaks });
   return { ok: true, region: { polygons, boundaries } };
 }

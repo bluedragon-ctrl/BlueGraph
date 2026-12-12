@@ -14,6 +14,7 @@ import {
   analyzeScene,
   createScene,
   dimensionProblem,
+  formatDomain,
   formatValue,
   itemErrors,
   itemNoun,
@@ -92,7 +93,7 @@ export interface ViewPatch {
   neatness?: number;
 }
 
-const LABELS = { expr: "expression", f: "f", g: "g", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax", from: "from", to: "to", of: "of", points: "points" } as const;
+const LABELS = { expr: "expression", f: "f", g: "g", fId: "fId", gId: "gId", min: "domain min", max: "domain max", inequality: "inequality", x: "x", y: "y", at: "at", equation: "equation", r: "r", tMin: "tMin", tMax: "tMax", from: "from", to: "to", of: "of", points: "points" } as const;
 
 /** Problems with an item's expressions, one line each (empty when it compiles). `params` are the scene's parameters, `items` its items (a section must be of one of them). */
 export function itemProblems(item: Item, params: Params = {}, items: readonly Item[] = []): string[] {
@@ -102,6 +103,13 @@ export function itemProblems(item: Item, params: Params = {}, items: readonly It
     const hint = unknown && !(unknown[1]! in params) ? " (add a parameter with that name first)" : "";
     return `${item.id}: ${LABELS[field]} "${source}": ${describeError(source, error)}${hint}`;
   });
+}
+
+/** A graph as text: "f1 (y = x^2)" for a function named by id, else "y = x^2". */
+function graphName(id: string | undefined, expr: string, scene?: Pick<Scene, "items">): string {
+  if (id === undefined) return `y = ${expr}`;
+  const target = scene?.items.find((i) => i.id === id);
+  return target?.kind === "function" ? `${id} (y = ${target.expr})` : id;
 }
 
 /** Problems with the expressions of all visible items. */
@@ -133,10 +141,10 @@ export function describeItem(item: Item, params: Params = {}, scene?: Pick<Scene
   if (item.kind === "polar") return `${item.id}: polar curve r = ${item.r} for ${item.tMin} ≤ theta ≤ ${item.tMax} (${item.color}${hidden})`;
   if (item.kind === "point") return `${item.id}: point (${item.x}, ${item.y})${item.label ? ` labelled "${item.label}"` : ""} (${item.color}${hidden})`;
   if (item.kind === "label") return `${item.id}: label "${item.text}" at (${item.x}, ${item.y}) (${item.color}${hidden})`;
-  if (item.kind === "tangent") return `${item.id}: tangent of y = ${item.f} at x = ${item.at} (${item.color}${hidden})`;
-  const domain = item.domain ? `, for ${item.domain.min ?? "-∞"} ≤ x ≤ ${item.domain.max ?? "∞"}` : "";
+  if (item.kind === "tangent") return `${item.id}: tangent of ${graphName(item.fId, item.f, scene)} at x = ${item.at} (${item.color}${hidden})`;
+  const domain = item.domain ? `, for ${formatDomain(item.domain)}` : "";
   if (item.kind === "function") return `${item.id}: y = ${item.expr} (${item.color}${domain}${hidden})`;
-  const what = item.shape === "between" ? `between y = ${item.f} and y = ${item.g}` : item.inequality;
+  const what = item.shape === "between" ? `between ${graphName(item.fId, item.f, scene)} and ${graphName(item.gId, item.g.trim() === "" ? "0" : item.g, scene)}` : item.inequality;
   return `${item.id}: region ${what} (${item.style}, tone ${item.tone}, ${item.color}${domain}${hidden})`;
 }
 
@@ -241,9 +249,13 @@ export class GraphSession {
   }
 
   addRegion(input: RegionInput): EditResult {
-    const hasGraphs = input.f !== undefined || input.g !== undefined;
-    if (input.inequality !== undefined && hasGraphs) return { ok: false, errors: ["Give either an inequality or f (and g), not both."] };
-    if (input.inequality === undefined && input.f === undefined) return { ok: false, errors: ["Give f (the area between f and g, g defaults to 0) or an inequality such as y > 2x + 1."] };
+    const hasGraphs = input.f !== undefined || input.g !== undefined || input.fId !== undefined || input.gId !== undefined;
+    if (input.inequality !== undefined && hasGraphs) return { ok: false, errors: ["Give either an inequality or the graphs (fId or f, and gId or g), not both."] };
+    if (input.f !== undefined && input.fId !== undefined) return { ok: false, errors: ["Give the first graph either as fId (a function's id) or as f (an expression), not both."] };
+    if (input.g !== undefined && input.gId !== undefined) return { ok: false, errors: ["Give the second graph either as gId (a function's id) or as g (an expression), not both."] };
+    if (input.inequality === undefined && input.f === undefined && input.fId === undefined) {
+      return { ok: false, errors: ["Give fId (the id of a function) or f (an expression) for the area between it and g (default the x-axis), or an inequality such as y > 2x + 1."] };
+    }
     return this.#add(newRegion(this.#scene, input));
   }
 
@@ -301,8 +313,9 @@ export class GraphSession {
   }
 
   addTangent(input: TangentInput): EditResult {
-    if (input.f === undefined && !this.#scene.items.some((i) => i.kind === "function" && i.expr.trim() !== "")) {
-      return { ok: false, errors: ["Give f, the graph to touch, as an expression such as x^2."] };
+    if (input.f !== undefined && input.fId !== undefined) return { ok: false, errors: ["Give the graph either as fId (a function's id) or as f (an expression), not both."] };
+    if (input.f === undefined && input.fId === undefined && !this.#scene.items.some((i) => i.kind === "function" && i.expr.trim() !== "")) {
+      return { ok: false, errors: ["Give fId, the id of the function to touch, or f, the graph as an expression such as x^2."] };
     }
     return this.#add(newTangent(this.#scene, input));
   }

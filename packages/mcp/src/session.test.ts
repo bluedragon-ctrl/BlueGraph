@@ -174,6 +174,30 @@ describe("parameters and annotations", () => {
     expect(s.updateItem("pt1", { expr: "x" })).toMatchObject({ ok: false });
   });
 
+  it("draws tangents and shading of functions named by id, at places that may use parameters", () => {
+    const s = new GraphSession();
+    s.addParameter({ name: "a", value: 1 });
+    s.addFunction({ expr: "x^2" });
+    s.addFunction({ expr: "x + 2" });
+    const t = s.addTangent({ fId: "f1", at: "a" });
+    expect(t).toMatchObject({ ok: true });
+    expect(t.ok && t.message).toContain("tangent of f1 (y = x^2) at x = a");
+    expect(s.addTangent({ fId: "f9" })).toMatchObject({ ok: false });
+    expect(s.addTangent({ fId: "f1", f: "x" })).toMatchObject({ ok: false });
+    const r = s.addRegion({ fId: "f2", gId: "f1", domain: { min: -1, max: "a" } });
+    expect(r).toMatchObject({ ok: true });
+    expect(r.ok && r.message).toContain("between f2 (y = x + 2) and f1 (y = x^2)");
+    expect(r.ok && r.message).toContain("-1 ≤ x ≤ a");
+    expect(s.addRegion({ fId: "f1", domain: { max: "q" } })).toMatchObject({ ok: false });
+    // The functions they name cannot be removed or broken while they are used.
+    expect(s.removeItem("f1")).toMatchObject({ ok: false });
+    expect(s.updateItem("f1", { expr: "x +" })).toMatchObject({ ok: false });
+    expect(s.updateItem("f1", { expr: "x^3" })).toMatchObject({ ok: true });
+    // Typing the graph out instead drops the id.
+    expect(s.updateItem("t1", { f: "sin(x)" })).toMatchObject({ ok: true });
+    expect(s.scene.items.find((i) => i.id === "t1")).not.toHaveProperty("fId");
+  });
+
   it("describes the analysis", () => {
     const s = new GraphSession();
     s.addFunction({ expr: "x^2 - 4" });

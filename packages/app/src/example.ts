@@ -9,7 +9,7 @@ export function exampleScene(): Scene {
       { id: "sine", kind: "function", expr: "sin(x)", color: "#c0392b" },
       { id: "hyperbola", kind: "function", expr: "1/x", color: "#2e8b57" },
       // The area under one arch of the sine curve.
-      { id: "area", kind: "region", shape: "between", f: "sin(x)", domain: { min: 0, max: Math.PI }, color: "#c0392b" },
+      { id: "area", kind: "region", shape: "between", fId: "sine", domain: { min: 0, max: Math.PI }, color: "#c0392b" },
     ],
   });
 }

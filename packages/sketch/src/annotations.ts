@@ -59,7 +59,7 @@ export function screenAnnotations(scene: Scene, t: ViewTransform, params: Params
   for (const item of scene.items) {
     if (item.kind === "parameter" || !item.visible) continue;
     if (item.kind === "tangent") {
-      const g = tangentGeometry(item, t.view, params);
+      const g = tangentGeometry(item, t.view, params, scene.items);
       if (!g.ok) out.errors.push({ id: item.id, error: g.error, field: g.field });
       else {
         const [a, b] = g.tangent.line;

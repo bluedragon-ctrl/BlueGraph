@@ -188,7 +188,7 @@ export function sketchScene(scene: Scene, options: PencilOptions): PencilDrawing
   const clips: StrokeClip[] = [];
   for (const item of scene.items) {
     if (item.kind !== "region" || !item.visible) continue;
-    const result = screenRegion(item, t, params);
+    const result = screenRegion(item, t, params, scene.items);
     if (!result.ok) {
       errors.push({ id: item.id, error: result.error, field: result.field });
       continue;

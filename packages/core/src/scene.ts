@@ -80,9 +80,13 @@ export const CameraSchema = z
 export const REGION_DEFAULTS = { style: "hatch", tone: 0.5, angle: 45 } as const;
 
 /** Limits x to min ≤ x ≤ max (either end may be left open). */
+/** An end of an x-range: a number, or an expression in the parameters such as `a` or `2*b`. */
+export const DomainBoundSchema = z.union([z.number().finite(), z.string()]);
+
+/** An x-range, min ≤ x ≤ max; either end may be left out. */
 export const DomainSchema = z
-  .object({ min: z.number().finite().optional(), max: z.number().finite().optional() })
-  .refine((d) => d.min === undefined || d.max === undefined || d.min < d.max, { message: "min must be less than max." });
+  .object({ min: DomainBoundSchema.optional(), max: DomainBoundSchema.optional() })
+  .refine((d) => typeof d.min !== "number" || typeof d.max !== "number" || d.min < d.max, { message: "min must be less than max." });
 
 /** A graph y = f(x). */
 export const FunctionItemSchema = z
@@ -93,7 +97,7 @@ export const FunctionItemSchema = z
     expr: z.string(),
     color: ColorSchema.default("#1f5fbf"),
     visible: z.boolean().default(true),
-    /** Draw only for min ≤ x ≤ max. */
+    /** Draw only for min ≤ x ≤ max (the ends may use parameters). */
     domain: DomainSchema.optional(),
   })
   .strict();
@@ -114,20 +118,26 @@ const regionFields = {
   tone: z.number().min(0).max(1).default(REGION_DEFAULTS.tone),
   /** Direction of the hatching on the page, in degrees counter-clockwise from the x-axis. */
   angle: z.number().finite().default(REGION_DEFAULTS.angle),
-  /** Shade only for min ≤ x ≤ max. */
+  /** Shade only for min ≤ x ≤ max; the ends may use parameters ("from 0 to a"). */
   domain: DomainSchema.optional(),
 };
 
 /**
  * The region between the graphs of `f` and `g` (whichever is on top), for
  * example the area under a curve (`g` = 0, the x-axis) or between two curves.
- * Use `domain` for the x-range, as in "from x = 0 to x = 2".
+ * Use `domain` for the x-range, as in "from x = 0 to x = 2". Either graph
+ * may be a function item, by id (`fId`, `gId`): the shading then follows that
+ * function when it changes, and stays inside its domain.
  */
 export const BetweenRegionSchema = z
   .object({
     ...regionFields,
     shape: z.literal("between"),
-    f: z.string(),
+    /** The id of the function item that is the first graph (instead of `f`). */
+    fId: z.string().optional(),
+    /** The id of the function item that is the second graph (instead of `g`). */
+    gId: z.string().optional(),
+    f: z.string().default(""),
     g: z.string().default("0"),
   })
   .strict();
@@ -247,12 +257,20 @@ export const LabelItemSchema = z
   })
   .strict();
 
-/** The tangent line of the graph y = f at x = `at` (an expression, so it may use parameters). */
+/**
+ * The tangent line of a graph at x = `at` (an expression, so it may use
+ * parameters). The graph is the function item with id `fId` when that is
+ * given, so the tangent follows the function when it changes; otherwise it
+ * is y = `f`.
+ */
 export const TangentItemSchema = z
   .object({
     id: z.string().min(1),
     kind: z.literal("tangent"),
-    f: z.string(),
+    /** The id of the function item the tangent touches (instead of `f`). */
+    fId: z.string().optional(),
+    /** The graph as an expression in x, when the tangent is not of a function item. */
+    f: z.string().default(""),
     at: z.string().default("0"),
     color: ColorSchema.default("#c0392b"),
     visible: z.boolean().default(true),

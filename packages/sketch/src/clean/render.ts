@@ -119,7 +119,7 @@ export function renderClean(ctx: VectorContext2DLike, scene: Scene, options: Cle
   // Shading lies under the axes and the graphs.
   for (const item of scene.items) {
     if (item.kind !== "region" || !item.visible) continue;
-    const error = drawRegion(ctx, item, t, theme, params);
+    const error = drawRegion(ctx, item, t, theme, params, scene.items);
     if (error) errors.push(error);
   }
 
@@ -171,8 +171,8 @@ function regionAlpha(item: RegionItem): { fill: number; lines: number } {
 }
 
 /** A tinted region with its hatch lines and boundaries; returns the error if it cannot be read. */
-function drawRegion(ctx: VectorContext2DLike, item: RegionItem, t: ViewTransform, theme: CleanTheme, params: Params): ItemError | null {
-  const result = screenRegion(item, t, params);
+function drawRegion(ctx: VectorContext2DLike, item: RegionItem, t: ViewTransform, theme: CleanTheme, params: Params, items: readonly Item[]): ItemError | null {
+  const result = screenRegion(item, t, params, items);
   if (!result.ok) return { id: item.id, error: result.error, field: result.field };
   const { polygons, boundaries } = result.region;
   const alpha = regionAlpha(item);

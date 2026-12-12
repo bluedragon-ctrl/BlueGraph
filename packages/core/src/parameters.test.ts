@@ -56,7 +56,7 @@ describe("parameter items", () => {
 
   it("keep tangent colours apart from the graph and skip parameters when colouring", () => {
     const s = scene({ items: [param("a"), fn("f1", "x^2")] });
-    expect(newTangent(s)).toMatchObject({ f: "x^2", color: "#c0392b" });
+    expect(newTangent(s)).toMatchObject({ fId: "f1", f: "", color: "#c0392b" });
   });
 });
 
@@ -81,6 +81,26 @@ describe("annotations", () => {
     expect(g.ok && g.tangent.slope).toBeCloseTo(2, 8);
     expect(g.ok && g.tangent.at).toEqual([1, 1]);
     expect(tangentGeometry(newTangent(s, { f: "ln(x)", at: -1 }), s.view).ok).toBe(false);
+  });
+
+  it("a tangent of a function follows the function, and its place may be a parameter", () => {
+    const s = scene({ items: [param("a", 2), fn("f1", "x^3")] });
+    const t = newTangent(s, { fId: "f1", at: "a" });
+    const g = tangentGeometry(t, s.view, sceneParams(s), s.items);
+    expect(g.ok && g.tangent.at).toEqual([2, 8]);
+    expect(g.ok && g.tangent.slope).toBeCloseTo(12, 6);
+    const changed = updateItem(s, "f1", { expr: "x^2" });
+    const h = tangentGeometry(t, changed.view, sceneParams(changed), changed.items);
+    expect(h.ok && h.tangent.slope).toBeCloseTo(4, 6);
+    // Missing function, and a place outside the function's domain.
+    const missing = tangentGeometry({ ...t, fId: "f9" }, s.view, sceneParams(s), s.items);
+    expect(!missing.ok && missing.field).toBe("fId");
+    const limited = updateItem(s, "f1", { domain: { min: 0, max: 1 } });
+    const outside = tangentGeometry(t, limited.view, sceneParams(limited), limited.items);
+    expect(!outside.ok && outside.error.message).toMatch(/outside the domain of f1/);
+    // At the end of the domain the slope is still that of the whole graph.
+    const edge = tangentGeometry({ ...t, at: "1" }, limited.view, sceneParams(limited), limited.items);
+    expect(edge.ok && edge.tangent.slope).toBeCloseTo(3, 6);
   });
 });
 
