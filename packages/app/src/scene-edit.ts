@@ -31,6 +31,11 @@ export function setNeatness(scene: Scene, neatness: number): Scene {
   return value === scene.neatness ? scene : { ...scene, neatness: value };
 }
 
+/** Shows or hides the grid lines (2D: at the ticks, 3D: on the back walls). */
+export function setGrid(scene: Scene, grid: boolean): Scene {
+  return grid === scene.grid ? scene : { ...scene, grid };
+}
+
 /** Sets the paper: plain or squared notebook paper. */
 export function setPaper(scene: Scene, paper: Paper): Scene {
   return paper === scene.paper ? scene : { ...scene, paper };
@@ -52,6 +57,24 @@ export function setBox(scene: Scene, box: Box): Scene {
   const b = scene.box;
   if ((Object.keys(b) as (keyof Box)[]).every((k) => b[k] === box[k])) return scene;
   return { ...scene, box: { ...box } };
+}
+
+/**
+ * The box with the same length on all three axes: the shorter ones grow about
+ * their middles to the longest. A 3D box is drawn as a cube, so only then do
+ * solids keep their shape.
+ */
+export function equalBox(box: Box): Box {
+  const size = Math.max(box.xMax - box.xMin, box.yMax - box.yMin, box.zMax - box.zMin);
+  const next = { ...box };
+  for (const axis of ["x", "y", "z"] as const) {
+    const min = box[`${axis}Min`];
+    const max = box[`${axis}Max`];
+    if (max - min === size) continue;
+    next[`${axis}Min`] = (min + max - size) / 2;
+    next[`${axis}Max`] = (min + max + size) / 2;
+  }
+  return next;
 }
 
 /** Sets the camera of a 3D scene. */

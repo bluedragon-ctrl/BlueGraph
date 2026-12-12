@@ -1,13 +1,14 @@
 /**
- * The "Look" section: pencil or clean drawing, the paper (plain or squared),
- * the neatness slider (loose sketch … ruler-precise) and "Save PNG".
+ * The "Look" section: pencil or clean drawing, the grid switch, the paper
+ * (plain or squared), the neatness slider (loose sketch … ruler-precise) and
+ * "Save PNG".
  *
- * Paper and neatness are part of the scene; the look is a viewing choice of
+ * Grid, paper and neatness are part of the scene; the look is a viewing choice of
  * this browser and lives in the graph. They work in 2D and 3D alike.
  */
 import type { Paper } from "@bluegraph/core";
 import type { Look } from "./graph.js";
-import { setNeatness, setPaper } from "./scene-edit.js";
+import { setGrid, setNeatness, setPaper } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 
 export interface LookControlsOptions {
@@ -64,6 +65,14 @@ export function mountLookControls(container: HTMLElement, store: SceneStore, opt
   // Settings that only the pencil look shows.
   const pencilOnly = doc.createElement("div");
   pencilOnly.className = "look-pencil";
+
+  const gridLabel = doc.createElement("label");
+  gridLabel.className = "look-row";
+  const grid = doc.createElement("input");
+  grid.type = "checkbox";
+  grid.className = "look-grid";
+  grid.addEventListener("change", () => store.update((s) => setGrid(s, grid.checked)));
+  gridLabel.append(grid, "Grid");
 
   const paperLabel = doc.createElement("label");
   paperLabel.className = "look-row";
@@ -124,11 +133,12 @@ export function mountLookControls(container: HTMLElement, store: SceneStore, opt
     });
   });
 
-  section.append(looks, pencilOnly, save);
+  section.append(looks, gridLabel, pencilOnly, save);
   container.append(section);
 
   function showScene(): void {
     const scene = store.scene;
+    grid.checked = scene.grid;
     paper.value = scene.paper;
     neatness.value = String(scene.neatness);
     neatness.setAttribute("aria-valuetext", neatnessText(scene.neatness));
@@ -137,7 +147,7 @@ export function mountLookControls(container: HTMLElement, store: SceneStore, opt
   showLook();
   showScene();
   const unsubscribe = store.subscribe((scene, previous) => {
-    if (scene.paper !== previous.paper || scene.neatness !== previous.neatness) showScene();
+    if (scene.grid !== previous.grid || scene.paper !== previous.paper || scene.neatness !== previous.neatness) showScene();
   });
   return () => {
     unsubscribe();
