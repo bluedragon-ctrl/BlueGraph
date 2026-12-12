@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { PENCIL_COLORS, parseScene, updateItem, type FunctionItem, type Scene } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mountAddMenu } from "./add-menu.js";
 import { mountFunctionList } from "./function-list.js";
 import { SceneStore } from "./store.js";
+import { chooseAdd } from "./add-menu.test-helper.js";
 
 function scene(items: { id: string; expr: string; color?: string; visible?: boolean }[]): Scene {
   const parsed = parseScene({ items: items.map((i) => ({ kind: "function", ...i })) });
@@ -17,12 +19,13 @@ let unmount: () => void;
 function mount(s: Scene): void {
   store = new SceneStore(s);
   unmount = mountFunctionList(container, store);
+  mountAddMenu(container);
 }
 
 const rows = () => [...container.querySelectorAll<HTMLLIElement>("li.fn")];
 const exprInputs = () => rows().map((r) => r.querySelector<HTMLInputElement>(".fn-expr")!);
 const items = () => store.scene.items as FunctionItem[];
-const addButton = () => container.querySelector<HTMLButtonElement>(".fn-add")!;
+const addButton = () => container.querySelector<HTMLButtonElement>(".add-button")!;
 const byLabel = <T extends HTMLElement>(label: string) => container.querySelector<T>(`[aria-label="${label}"]`)!;
 
 function type(input: HTMLInputElement, value: string): void {
@@ -53,7 +56,7 @@ describe("function list", () => {
 
   it("adds an empty function with the next colour and focuses it", () => {
     mount(scene([{ id: "f1", expr: "x", color: PENCIL_COLORS[0]! }]));
-    addButton().click();
+    chooseAdd(container, "function");
     expect(items().map((i) => [i.id, i.expr, i.color])).toEqual([
       ["f1", "x", PENCIL_COLORS[0]],
       ["f2", "", PENCIL_COLORS[1]],
@@ -157,9 +160,9 @@ describe("function list", () => {
 
   it("keeps every edit a valid scene", () => {
     mount(scene([]));
-    addButton().click();
+    chooseAdd(container, "function");
     type(exprInputs()[0]!, "y = 2x + 1");
-    addButton().click();
+    chooseAdd(container, "function");
     byLabel<HTMLInputElement>("Show function 2").click();
     byLabel<HTMLButtonElement>("Remove function 1").click();
     const parsed = parseScene(store.scene);
@@ -170,7 +173,8 @@ describe("function list", () => {
   it("detaches cleanly", () => {
     mount(scene([{ id: "a", expr: "x" }]));
     unmount();
-    expect(container.children).toHaveLength(0);
+    expect(container.querySelector(".item-list")).toBeNull();
+    expect(container.querySelector('[data-add="function"]')).toBeNull();
     store.set(scene([{ id: "b", expr: "x" }]));
     expect(rows()).toHaveLength(0);
     unmount = () => {};

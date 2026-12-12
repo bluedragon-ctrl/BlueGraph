@@ -1,7 +1,7 @@
 /**
  * The function list (y = f(x), 2D) and the surface list (z = f(x, y), 3D):
  * one row per item with show/hide, colour, the expression and a remove
- * button, plus an "Add …" button. Rows show expression errors inline, with
+ * button. Rows show expression errors inline, with
  * the faulty part of the text marked. The list itself comes from item-list.ts.
  */
 import { newFunction, newSurface, type FunctionItem, type Item, type Scene, type SurfaceItem } from "@bluegraph/core";
@@ -18,7 +18,7 @@ interface ExpressionListConfig<T extends FunctionItem | SurfaceItem> {
   kind: T["kind"];
   sectionClass: string;
   label: string;
-  addText: string;
+  add: { group: string; label: string; example: string };
   noun: string;
   prefix: string;
   placeholder: string;
@@ -32,8 +32,7 @@ function mountExpressionList<T extends FunctionItem | SurfaceItem>(container: HT
     label: config.label,
     listClass: "fn-list",
     rowClass: "fn",
-    addClass: "fn-add",
-    addText: config.addText,
+    add: config.add,
     noun: config.noun,
     items: (scene) => scene.items.filter((i: Item): i is T => i.kind === config.kind),
     create: config.create,
@@ -66,7 +65,7 @@ export function mountFunctionList(container: HTMLElement, store: SceneStore, opt
     kind: "function",
     sectionClass: "functions",
     label: "Functions",
-    addText: "+ Add function",
+    add: { group: "Graphs", label: "Function", example: "y = f(x)" },
     noun: "function",
     prefix: "y =",
     placeholder: options.placeholder ?? "e.g. x^2 - 1",
@@ -80,7 +79,7 @@ export function mountSurfaceList(container: HTMLElement, store: SceneStore, opti
     kind: "surface",
     sectionClass: "surfaces",
     label: "Surfaces",
-    addText: "+ Add surface",
+    add: { group: "Objects", label: "Surface", example: "z = f(x, y)" },
     noun: "surface",
     prefix: "z =",
     placeholder: options.placeholder ?? "e.g. x^2 - y^2",

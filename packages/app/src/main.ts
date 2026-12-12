@@ -1,3 +1,4 @@
+import { mountAddMenu } from "./add-menu.js";
 import { mountAnalysisPanel } from "./analysis-panel.js";
 import { mountLabelList, mountPointList, mountTangentList } from "./annotation-lists.js";
 import { mountImplicitList, mountParametricList, mountPolarList } from "./curve-lists.js";
@@ -41,6 +42,7 @@ mountRegionList(flat, store);
 mountPointList(flat, store);
 mountTangentList(flat, store);
 mountLabelList(flat, store);
+mountAddMenu(flat);
 mountAnalysisPanel(flat, store);
 mountViewRanges(flat, store, { onEqualScale: (view) => graph.fitView(view) });
 const space = panelGroup("3d");
@@ -50,6 +52,7 @@ mountRevolutionList(space, store);
 mountCutList(space, store);
 mountSliceList(space, store);
 mountConicList(space, store);
+mountAddMenu(space);
 mountBoxRanges(space, store);
 const showGroups = () => {
   flat.hidden = store.scene.dimension !== "2d";

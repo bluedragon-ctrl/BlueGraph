@@ -292,6 +292,61 @@ select {
   border-color: var(--accent);
 }
 
+/* --- the "+ Add" menu --- */
+
+/* A list without items takes no room (its button is in the menu). */
+.item-list.is-empty {
+  display: none;
+}
+
+.add-popup {
+  margin-top: 6px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.add-popup[hidden] {
+  display: none;
+}
+
+.add-heading {
+  padding: 6px 10px 2px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.add-entry {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.add-entry:hover,
+.add-entry:focus {
+  background: var(--panel);
+  color: var(--accent);
+}
+
+.add-example {
+  color: var(--muted);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 /* --- shading list --- */
 
 .rg-list {

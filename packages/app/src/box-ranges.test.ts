@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mountBoxRanges } from "./box-ranges.js";
 import { mountSurfaceList } from "./function-list.js";
 import { SceneStore } from "./store.js";
+import { chooseAdd } from "./add-menu.test-helper.js";
 
 let container: HTMLElement;
 let store: SceneStore;
@@ -56,7 +57,7 @@ describe("surface list", () => {
   });
 
   it("adds surfaces and shows their errors inline", () => {
-    container.querySelector<HTMLButtonElement>(".fn-add")!.click();
+    chooseAdd(container, "surface");
     const input = field("Surface 1");
     expect(container.querySelector(".fn-prefix")!.textContent).toBe("z =");
     input.value = "x*";

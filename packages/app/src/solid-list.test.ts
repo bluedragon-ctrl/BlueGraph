@@ -3,6 +3,7 @@ import { createScene, type Scene } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
 import { SIZE_FIELDS, mountSolidList, sizeProblem } from "./solid-list.js";
 import { SceneStore } from "./store.js";
+import { chooseAdd } from "./add-menu.test-helper.js";
 
 function setup(scene: Scene = createScene("3d")) {
   const store = new SceneStore(scene);
@@ -15,7 +16,7 @@ function setup(scene: Scene = createScene("3d")) {
 describe("solid list", () => {
   it("adds a cube and shows the sizes of its shape", () => {
     const { store, container } = setup();
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "solid");
     expect(store.scene.items).toMatchObject([{ id: "b1", kind: "solid", shape: "cube", labels: true }]);
     const visible = [...container.querySelectorAll<HTMLElement>(".so-sizes .so-field")].filter((f) => !f.hidden).map((f) => f.textContent);
     expect(visible).toEqual(["edge"]);
@@ -23,7 +24,7 @@ describe("solid list", () => {
 
   it("changes the shape and shows the other sizes", () => {
     const { store, container } = setup();
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "solid");
     const select = container.querySelector<HTMLSelectElement>(".so-shape")!;
     select.value = "cylinder";
     select.dispatchEvent(new Event("change"));
@@ -34,7 +35,7 @@ describe("solid list", () => {
 
   it("takes a typed size, and marks one that is not usable without changing the scene", () => {
     const { store, container } = setup();
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "solid");
     const side = container.querySelector<HTMLInputElement>('[aria-label="Solid 1: edge"]')!;
     side.value = "3,5";
     side.dispatchEvent(new Event("change"));

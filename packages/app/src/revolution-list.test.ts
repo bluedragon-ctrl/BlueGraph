@@ -3,6 +3,7 @@ import { createScene, type RevolutionItem, type Scene } from "@bluegraph/core";
 import { describe, expect, it } from "vitest";
 import { mountRevolutionList } from "./revolution-list.js";
 import { SceneStore } from "./store.js";
+import { chooseAdd } from "./add-menu.test-helper.js";
 
 function setup(scene: Scene = createScene("3d")) {
   const store = new SceneStore(scene);
@@ -20,7 +21,7 @@ function type(input: HTMLInputElement, value: string): void {
 describe("revolution list", () => {
   it("adds a solid of revolution, takes f and shows its volume", () => {
     const { store, container } = setup();
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "solid of revolution");
     expect(store.scene.items).toMatchObject([{ id: "v1", kind: "revolution", from: "0", to: "2", axis: "x", curve: true }]);
     type(container.querySelector<HTMLInputElement>('[aria-label="Solid of revolution 1: f(x)"]')!, "x");
     expect((store.scene.items[0] as RevolutionItem).expr).toBe("x");
@@ -30,7 +31,7 @@ describe("revolution list", () => {
 
   it("turns around the y-axis and hides the curve", () => {
     const { store, container } = setup();
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "solid of revolution");
     const axis = container.querySelector<HTMLSelectElement>(".so-shape")!;
     axis.value = "y";
     axis.dispatchEvent(new Event("change"));
@@ -42,7 +43,7 @@ describe("revolution list", () => {
 
   it("explains a range that cannot be used", () => {
     const { container } = setup();
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "solid of revolution");
     type(container.querySelector<HTMLInputElement>('[aria-label="Solid of revolution 1: f(x)"]')!, "x");
     const to = container.querySelector<HTMLInputElement>('[aria-label="Solid of revolution 1: x to"]')!;
     type(to, "-1");

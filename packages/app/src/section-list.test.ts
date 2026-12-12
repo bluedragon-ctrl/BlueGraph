@@ -3,6 +3,7 @@ import { addItem, createScene, newSolid, newSurface, type ConicSection, type Cut
 import { describe, expect, it } from "vitest";
 import { mountConicList, mountCutList, mountSliceList, pointsOn } from "./section-list.js";
 import { SceneStore } from "./store.js";
+import { chooseAdd } from "./add-menu.test-helper.js";
 
 function setup(mount: typeof mountCutList, scene: Scene) {
   const store = new SceneStore(scene);
@@ -27,7 +28,7 @@ const withCube = () => addItem(createScene("3d"), newSolid(createScene("3d"), { 
 describe("plane cut list", () => {
   it("cuts the last solid through its middle and tells the section", () => {
     const { store, container } = setup(mountCutList, withCube());
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "plane cut");
     expect(store.scene.items[1]).toMatchObject({ id: "sec1", kind: "section", shape: "cut", of: "b1", equation: "x + y + z = 1" });
     expect(container.querySelector(".rv-volume")!.textContent).toBe("hexagon, A ≈ 5.196");
     type(container.querySelector<HTMLInputElement>('[aria-label="Plane cut 1: plane"]')!, "z = 1");
@@ -36,7 +37,7 @@ describe("plane cut list", () => {
 
   it("switches between an equation and three points, keeping the plane", () => {
     const { store, container } = setup(mountCutList, withCube());
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "plane cut");
     change(container.querySelector<HTMLSelectElement>('[aria-label="Plane cut 1: plane given by"]')!, "points");
     const cut = store.scene.items[1] as CutSection;
     expect(cut.equation).toBeUndefined();
@@ -50,7 +51,7 @@ describe("plane cut list", () => {
 
   it("explains a plane that is not one and a solid that is gone", () => {
     const { store, container } = setup(mountCutList, withCube());
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "plane cut");
     type(container.querySelector<HTMLInputElement>('[aria-label="Plane cut 1: plane"]')!, "x*y = 1");
     expect(container.querySelector(".fn-error")!.textContent).toMatch(/must be linear/);
     store.update((s) => ({ ...s, items: s.items.filter((i) => i.id !== "b1") }));
@@ -73,7 +74,7 @@ describe("slice list", () => {
   it("slices the last surface at several values", () => {
     const scene = addItem(createScene("3d"), newSurface(createScene("3d"), { expr: "x^2 - y^2", id: "s1" }));
     const { store, container } = setup(mountSliceList, scene);
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "slice");
     expect(store.scene.items[1]).toMatchObject({ shape: "slice", of: "s1", axis: "z", at: "0", plane: true });
     change(container.querySelector<HTMLSelectElement>('[aria-label="Slice 1: plane"]')!, "x");
     type(container.querySelector<HTMLInputElement>('[aria-label="Slice 1: values"]')!, "-1, 1");
@@ -89,7 +90,7 @@ describe("slice list", () => {
 describe("conic section list", () => {
   it("adds an ellipse and switches the curve by its tilt", () => {
     const { store, container } = setup(mountConicList, createScene("3d"));
-    (container.querySelector(".an-add") as HTMLButtonElement).click();
+    chooseAdd(container, "conic section");
     expect(store.scene.items[0]).toMatchObject({ shape: "conic", height: 4, radius: 2, distance: 1.5 });
     expect(container.querySelector(".rv-volume")!.textContent).toBe("ellipse");
     change(container.querySelector<HTMLSelectElement>('[aria-label="Conic section 1: curve"]')!, "hyperbola");

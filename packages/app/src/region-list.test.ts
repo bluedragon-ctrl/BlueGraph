@@ -1,8 +1,10 @@
 // @vitest-environment happy-dom
 import { parseScene, updateItem, type RegionItem, type Scene, type SceneInput } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { mountAddMenu } from "./add-menu.js";
 import { mountRegionList } from "./region-list.js";
 import { SceneStore } from "./store.js";
+import { chooseAdd } from "./add-menu.test-helper.js";
 
 function scene(items: SceneInput["items"]): Scene {
   const parsed = parseScene({ items });
@@ -17,11 +19,12 @@ let unmount: () => void;
 function mount(s: Scene): void {
   store = new SceneStore(s);
   unmount = mountRegionList(container, store);
+  mountAddMenu(container);
 }
 
 const rows = () => [...container.querySelectorAll<HTMLLIElement>("li.rg")];
 const regions = () => store.scene.items.filter((i): i is RegionItem => i.kind === "region");
-const addButton = () => container.querySelector<HTMLButtonElement>(".rg-add")!;
+const addButton = () => container.querySelector<HTMLButtonElement>(".add-button")!;
 const byLabel = <T extends HTMLElement>(label: string) => container.querySelector<T>(`[aria-label="${label}"]`)!;
 const errorLine = (row = 0) => rows()[row]!.querySelector<HTMLElement>(".fn-error")!;
 
@@ -81,7 +84,7 @@ describe("shading list", () => {
 
   it("adds shading under the last function and focuses it", () => {
     mount(scene([PARABOLA]));
-    addButton().click();
+    chooseAdd(container, "shading");
     expect(regions()).toHaveLength(1);
     expect(regions()[0]).toMatchObject({ id: "r1", shape: "between", fId: "p", g: "0", color: "#2e8b57" });
     expect(byLabel<HTMLSelectElement>("Shading 1: first graph").value).toBe("id:p");
@@ -222,7 +225,8 @@ describe("shading list", () => {
   it("detaches cleanly", () => {
     mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
     unmount();
-    expect(container.children).toHaveLength(0);
+    expect(container.querySelector(".item-list")).toBeNull();
+    expect(container.querySelector('[data-add="shading"]')).toBeNull();
     unmount = () => {};
   });
 });
