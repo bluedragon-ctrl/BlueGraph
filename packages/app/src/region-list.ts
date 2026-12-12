@@ -1,5 +1,5 @@
 /**
- * The shading list: one row per shaded region, plus an "Add shading" button.
+ * The shading list: one row per shaded region, added from the "+ Add" menu.
  *
  * A row has show/hide, colour, the kind of region and its fields, the
  * shading style and tone, and a remove button:
@@ -58,8 +58,7 @@ export function mountRegionList(container: HTMLElement, store: SceneStore): () =
     label: "Shading",
     listClass: "rg-list",
     rowClass: "fn rg",
-    addClass: "fn-add rg-add",
-    addText: "+ Add shading",
+    add: { group: "Annotations", label: "Shading" },
     noun: "shading",
     items: (scene) => scene.items.filter((i: Item): i is RegionItem => i.kind === "region"),
     create: (scene) => newRegion(scene),

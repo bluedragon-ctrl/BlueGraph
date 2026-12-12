@@ -3,6 +3,7 @@ import { parseScene, type Scene, type SceneInput, type TangentItem } from "@blue
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { mountTangentList } from "./annotation-lists.js";
 import { SceneStore } from "./store.js";
+import { chooseAdd } from "./add-menu.test-helper.js";
 
 function scene(items: SceneInput["items"]): Scene {
   const parsed = parseScene({ items });
@@ -48,7 +49,7 @@ describe("tangent list", () => {
       ]),
     );
     unmount = mountTangentList(container, store);
-    container.querySelector<HTMLButtonElement>(".an-add")!.click();
+    chooseAdd(container, "tangent");
     expect(tangents()[0]).toMatchObject({ fId: "f2", f: "", at: "0" });
     const graph = byLabel<HTMLSelectElement>("Tangent 1: function");
     expect(graph.value).toBe("id:f2");

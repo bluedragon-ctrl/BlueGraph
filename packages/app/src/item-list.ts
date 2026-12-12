@@ -1,6 +1,6 @@
 /**
- * What the function list and the shading list share: a section with a list
- * and an "Add …" button, one row per item kept by item id (so typing is never
+ * What the item lists share: a section with a list, an entry in the panel's
+ * "+ Add" menu (add-menu.ts), one row per item kept by item id (so typing is never
  * interrupted by a redraw), and the parts every row has: show/hide, colour,
  * and a remove button that hands the keyboard focus to the next row.
  *
@@ -8,6 +8,7 @@
  * scene, so changes made elsewhere (later: by Claude) show up too.
  */
 import { addItem, removeItem, updateItem, type DrawnItem, type ItemPatch, type Scene } from "@bluegraph/core";
+import { addMenuFor } from "./add-menu.js";
 import type { SceneStore } from "./store.js";
 
 /** The kind-specific part of a row. */
@@ -24,13 +25,13 @@ export interface ItemListSpec<T extends DrawnItem, B extends RowBody> {
   label: string;
   listClass: string;
   rowClass: string;
-  addClass: string;
-  addText: string;
+  /** Its entry in the "+ Add" menu: the group heading, the name and an example of its form. */
+  add: { group: string; label: string; example?: string | undefined };
   /** Names the item in accessible labels: "Show {noun} 2", "Remove {noun} 2". */
   noun: string;
   /** The items of this list, in scene order. */
   items(scene: Scene): T[];
-  /** A new item for the "Add" button. */
+  /** A new item for the menu entry. */
   create(scene: Scene): T;
   /** Builds the body of a row; `edit` applies a patch to its item. */
   build(doc: Document, id: string, edit: (patch: ItemPatch) => void): B;
@@ -49,19 +50,21 @@ interface Row<B> {
 /** Builds the list into `container` and keeps it in sync with `store`. Returns a function that detaches it. */
 export function mountItemList<T extends DrawnItem, B extends RowBody>(container: HTMLElement, store: SceneStore, spec: ItemListSpec<T, B>): () => void {
   const doc = container.ownerDocument;
-  const section = el(doc, "section", spec.sectionClass);
+  const section = el(doc, "section", `item-list ${spec.sectionClass}`);
   section.setAttribute("aria-label", spec.label);
   const list = el(doc, "ul", spec.listClass);
-  const add = el(doc, "button", spec.addClass);
-  add.type = "button";
-  add.textContent = spec.addText;
-  add.addEventListener("click", () => {
-    const item = spec.create(store.scene);
-    store.set(addItem(store.scene, item));
-    rows.get(item.id)?.body.focus.focus();
-  });
-  section.append(list, add);
+  section.append(list);
   container.append(section);
+  const menu = addMenuFor(container);
+  const unregister = menu.register({
+    ...spec.add,
+    noun: spec.noun,
+    run() {
+      const item = spec.create(store.scene);
+      store.set(addItem(store.scene, item));
+      rows.get(item.id)?.body.focus.focus();
+    },
+  });
 
   const rows = new Map<string, Row<B>>();
 
@@ -89,7 +92,7 @@ export function mountItemList<T extends DrawnItem, B extends RowBody>(container:
       // Keep the keyboard focus in the list.
       const items = spec.items(store.scene);
       const next = items[Math.min(index, items.length - 1)];
-      (next ? rows.get(next.id)?.remove : add)?.focus();
+      (next ? rows.get(next.id)?.remove : menu.button)?.focus();
     });
 
     li.append(visible, color, body.main, remove);
@@ -133,6 +136,7 @@ export function mountItemList<T extends DrawnItem, B extends RowBody>(container:
   const unsubscribe = store.subscribe((scene) => render(scene));
   return () => {
     unsubscribe();
+    unregister();
     section.remove();
   };
 }
