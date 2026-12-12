@@ -292,7 +292,7 @@ select {
   border-color: var(--accent);
 }
 
-/* --- the "+ Add" menu --- */
+/* --- the "+ Add graph" menu --- */
 
 /* A list without items takes no room (its button is in the menu). */
 .item-list.is-empty {
@@ -530,7 +530,7 @@ select {
   display: none;
 }
 
-/* --- look: grid, being drawn, save --- */
+/* --- look: being drawn, save --- */
 
 .look {
   display: flex;
@@ -794,20 +794,29 @@ select {
 
 /* --- analysis --- */
 
-.analysis {
+.analysis,
+.view-panel {
   padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--paper);
 }
 
-.analysis summary {
+.analysis summary,
+.view-panel summary {
   cursor: pointer;
   color: var(--accent);
   font-weight: 600;
 }
 
 .an-results {
+  margin-top: 8px;
+}
+
+.view-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
   margin-top: 8px;
 }
 

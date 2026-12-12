@@ -1,21 +1,18 @@
 // @vitest-environment happy-dom
 import { createScene } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Look } from "./graph.js";
 import { setNeatness, setPaper } from "./scene-edit.js";
-import { mountSettingsMenu, neatnessText } from "./settings-menu.js";
+import { mountSettingsMenu, neatnessText, type SettingsMenu } from "./settings-menu.js";
 import type { Speed } from "./speeds.js";
 import { SceneStore } from "./store.js";
 
 let container: HTMLElement;
 let store: SceneStore;
-let unmount: () => void;
-const onLookChange = vi.fn<(look: Look) => void>();
+let menu: SettingsMenu;
 const onDrawSpeedChange = vi.fn<(speed: Speed) => void>();
 const onParameterSpeedChange = vi.fn<(speed: Speed) => void>();
 
 const q = <T extends HTMLElement>(selector: string) => container.querySelector<T>(selector)!;
-const lookButton = (look: Look) => q<HTMLButtonElement>(`[data-look="${look}"]`);
 const change = (selector: string, value: string) => {
   const field = q<HTMLSelectElement>(selector);
   field.value = value;
@@ -27,9 +24,8 @@ beforeEach(() => {
   document.body.append(container);
   store = new SceneStore(createScene());
   vi.clearAllMocks();
-  unmount = mountSettingsMenu(container, store, {
+  menu = mountSettingsMenu(container, store, {
     look: "pencil",
-    onLookChange,
     drawSpeed: "fast",
     onDrawSpeedChange,
     parameterSpeed: "medium",
@@ -38,7 +34,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  unmount();
+  menu.destroy();
   container.remove();
 });
 
@@ -64,8 +60,6 @@ describe("settings menu", () => {
     expect(Number(q<HTMLInputElement>(".look-neatness").value)).toBe(0.7);
     expect(q<HTMLSelectElement>(".settings-draw-speed").value).toBe("fast");
     expect(q<HTMLSelectElement>(".settings-parameter-speed").value).toBe("medium");
-    expect(lookButton("pencil").getAttribute("aria-checked")).toBe("true");
-    expect(lookButton("clean").getAttribute("aria-checked")).toBe("false");
   });
 
   it("edits paper and neatness in the scene", () => {
@@ -91,14 +85,10 @@ describe("settings menu", () => {
     expect(Number(q<HTMLInputElement>(".look-neatness").value)).toBe(1);
   });
 
-  it("switches the look and hides the pencil settings in the clean look", () => {
-    lookButton("clean").click();
-    expect(onLookChange).toHaveBeenCalledWith("clean");
-    expect(lookButton("clean").getAttribute("aria-checked")).toBe("true");
+  it("hides the pencil settings in the clean look", () => {
+    menu.setLook("clean");
     expect(q(".look-pencil").hidden).toBe(true);
-    lookButton("clean").click();
-    expect(onLookChange).toHaveBeenCalledTimes(1);
-    lookButton("pencil").click();
+    menu.setLook("pencil");
     expect(q(".look-pencil").hidden).toBe(false);
   });
 

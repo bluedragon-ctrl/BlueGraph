@@ -1,5 +1,5 @@
 /**
- * The "+ Add" menu: one button for all the item lists of a panel group,
+ * The "+ Add graph" menu: one button for all the item lists of a panel group,
  * opening a list of what can be added, in named groups.
  *
  * Each item list registers an entry with the menu of its container
@@ -20,7 +20,7 @@ export interface AddEntry {
 
 export interface AddMenu {
   readonly root: HTMLElement;
-  /** The "+ Add" button. */
+  /** The "+ Add graph" button. */
   readonly button: HTMLButtonElement;
   /** Adds an entry at the end of its group. Returns a function that removes it. */
   register(entry: AddEntry): () => void;
@@ -58,7 +58,7 @@ function createAddMenu(doc: Document): AddMenu {
   const root = make("div", "add-menu");
   const button = make("button", "fn-add add-button");
   button.type = "button";
-  button.textContent = "+ Add";
+  button.textContent = "+ Add graph";
   button.setAttribute("aria-haspopup", "menu");
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-controls", id);

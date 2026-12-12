@@ -1,10 +1,10 @@
 /**
- * The settings menu: a "Settings" button that opens pencil or clean drawing,
+ * The settings menu: a "Settings" button that opens
  * the paper (plain or squared), the neatness slider (loose sketch …
  * ruler-precise), the speed of "being drawn" and the speed of playing
  * parameters.
  *
- * Paper and neatness are part of the scene; the look and the speeds are viewing
+ * Paper and neatness are part of the scene; the speeds are viewing
  * choices of this browser. The menu opens in the flow of the panel, so the
  * scrolling panel never clips it.
  */
@@ -15,18 +15,13 @@ import type { Speed } from "./speeds.js";
 import type { SceneStore } from "./store.js";
 
 export interface SettingsMenuOptions {
+  /** The look at the start; it is switched in the "View" panel (view-panel.ts). */
   look: Look;
-  onLookChange(look: Look): void;
   drawSpeed: Speed;
   onDrawSpeedChange(speed: Speed): void;
   parameterSpeed: Speed;
   onParameterSpeedChange(speed: Speed): void;
 }
-
-const LOOKS: { value: Look; label: string }[] = [
-  { value: "pencil", label: "Pencil" },
-  { value: "clean", label: "Clean" },
-];
 
 const PAPERS: { value: Paper; label: string }[] = [
   { value: "squared", label: "Squared" },
@@ -39,7 +34,13 @@ const SPEEDS: { value: Speed; label: string }[] = [
   { value: "fast", label: "Fast" },
 ];
 
-export function mountSettingsMenu(container: HTMLElement, store: SceneStore, options: SettingsMenuOptions): () => void {
+export interface SettingsMenu {
+  /** Shows the settings that the look uses. */
+  setLook(look: Look): void;
+  destroy(): void;
+}
+
+export function mountSettingsMenu(container: HTMLElement, store: SceneStore, options: SettingsMenuOptions): SettingsMenu {
   const doc = container.ownerDocument;
   const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className: string) => {
     const node = doc.createElement(tag);
@@ -58,31 +59,6 @@ export function mountSettingsMenu(container: HTMLElement, store: SceneStore, opt
   popup.setAttribute("role", "group");
   popup.setAttribute("aria-label", "Settings");
   popup.hidden = true;
-
-  // Pencil / Clean as a two-way switch.
-  const looks = make("div", "look-switch");
-  looks.setAttribute("role", "radiogroup");
-  looks.setAttribute("aria-label", "Drawing");
-  let current = options.look;
-  const lookButtons = LOOKS.map(({ value, label }) => {
-    const button = doc.createElement("button");
-    button.type = "button";
-    button.textContent = label;
-    button.setAttribute("role", "radio");
-    button.dataset.look = value;
-    button.addEventListener("click", () => {
-      if (value === current) return;
-      current = value;
-      showLook();
-      options.onLookChange(value);
-    });
-    looks.append(button);
-    return button;
-  });
-  function showLook(): void {
-    for (const b of lookButtons) b.setAttribute("aria-checked", String(b.dataset.look === current));
-    pencilOnly.hidden = current !== "pencil";
-  }
 
   function select<T extends string>(label: string, className: string, choices: { value: T; label: string }[], onChange: (value: T) => void) {
     const row = make("label", "look-row");
@@ -128,7 +104,7 @@ export function mountSettingsMenu(container: HTMLElement, store: SceneStore, opt
   // Settings that only the pencil look uses.
   const pencilOnly = make("div", "look-pencil");
   pencilOnly.append(paper.row, neatLabel, draw.row);
-  popup.append(looks, pencilOnly, sweep.row);
+  popup.append(pencilOnly, sweep.row);
   root.append(toggle, popup);
   container.append(root);
 
@@ -160,15 +136,21 @@ export function mountSettingsMenu(container: HTMLElement, store: SceneStore, opt
     neatness.setAttribute("aria-valuetext", neatnessText(scene.neatness));
   }
 
-  showLook();
+  const setLook = (look: Look) => {
+    pencilOnly.hidden = look !== "pencil";
+  };
+  setLook(options.look);
   showScene();
   const unsubscribe = store.subscribe((scene, previous) => {
     if (scene.paper !== previous.paper || scene.neatness !== previous.neatness) showScene();
   });
-  return () => {
-    unsubscribe();
-    close();
-    root.remove();
+  return {
+    setLook,
+    destroy() {
+      unsubscribe();
+      close();
+      root.remove();
+    },
   };
 }
 
