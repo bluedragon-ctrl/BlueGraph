@@ -23,6 +23,12 @@ describe("compileFunction: values", () => {
     ["1/x", 4, 0.25],
     ["sqrt(x)", 9, 3],
     ["abs(x - 5)", 2, 3],
+    ["|x - 5|", 2, 3],
+    ["2|x|", -3, 6],
+    ["|x|^2 + 1", -2, 5],
+    ["||x| - 3|", -1, 2],
+    ["|sin(x)| * |x - 1|", -Math.PI / 2, 1 + Math.PI / 2],
+    ["| -x |", 4, 4],
     ["ln(e^x)", 2.5, 2.5],
     ["log(1000)", 0, 3],
     ["log(x, 2)", 8, 3],
@@ -30,6 +36,8 @@ describe("compileFunction: values", () => {
     ["cbrt(x)", -8, -2],
     ["2.5x", 2, 5],
     ["2pi x", 1, 2 * Math.PI],
+    ["2πx", 1, 2 * Math.PI],
+    ["sin(πx)", 0.5, 1],
     ["sin(50x)", 0.01, Math.sin(0.5)],
     ["3sin(x)cos(x)", 1, 3 * Math.sin(1) * Math.cos(1)],
     ["min(x, 2)", 5, 2],
@@ -139,6 +147,19 @@ describe("compileFunction: friendly errors", () => {
     expect(error("x + y").message).toMatch(/Use x here/);
     expect(error("x!").message).toMatch(/character "!"/);
     expect(error("[1, 2]").message).toMatch(/character "\["/);
+  });
+
+  it("points at an absolute value bar without its partner", () => {
+    const e = error("2 + |x - 1");
+    expect(e.message).toMatch(/no closing \|/);
+    expect([e.start, e.end]).toEqual([4, 5]);
+    expect(error("(|x) + 1").message).toMatch(/no closing \|/);
+  });
+
+  it("maps positions back through absolute value bars", () => {
+    const e = error("|x| + k");
+    expect(e.message).toMatch(/Unknown name "k"/);
+    expect([e.start, e.end]).toEqual([6, 7]);
   });
 
   it("maps positions back through typographic replacements", () => {

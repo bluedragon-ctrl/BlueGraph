@@ -11,6 +11,7 @@ import { mountParameterList } from "./parameter-list.js";
 import { mountGraph } from "./graph.js";
 import { example3dScene, exampleScene } from "./example.js";
 import { connectLive } from "./live.js";
+import { mountKeypad } from "./keypad.js";
 import { mountLookControls } from "./look-controls.js";
 import { mountRegionList } from "./region-list.js";
 import { startPencilWorker } from "./pencil-client.js";
@@ -68,6 +69,9 @@ mountLookControls(panel, store, {
     if (png) download(png, "bluegraph.png");
   },
 });
+
+// Last in the panel: it stays at the panel's bottom edge while an expression field has the focus.
+mountKeypad(panel);
 
 // Optional: when served by the MCP server, follow its scene (and send edits back).
 void connectLive(store);

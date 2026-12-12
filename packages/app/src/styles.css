@@ -785,3 +785,58 @@ select {
 .sc-points[hidden] {
   display: none;
 }
+
+/* --- keypad: symbols and functions for the focused expression field --- */
+
+.keypad {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 -6px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 -4px 12px rgb(0 0 0 / 0.08);
+}
+
+.keypad[hidden] {
+  display: none;
+}
+
+.keypad-row {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 4px;
+}
+
+.keypad-key {
+  min-width: 0;
+  height: 30px;
+  padding: 0 2px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 15px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.keypad-key.is-fn {
+  font-size: 13px;
+}
+
+.keypad-key:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.keypad-key:active {
+  background: color-mix(in srgb, var(--accent) 12%, var(--paper));
+}
