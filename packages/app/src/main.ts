@@ -14,6 +14,7 @@ import { example3dScene, exampleScene } from "./example.js";
 import { mountExamplesPicker } from "./examples-picker.js";
 import { connectLive } from "./live.js";
 import { mountKeypad } from "./keypad.js";
+import { mountMissingParameters } from "./missing-parameter.js";
 import { mountLookControls } from "./look-controls.js";
 import { mountSettingsMenu } from "./settings-menu.js";
 import { DRAW_MS, SWEEP_MS, type Speed } from "./speeds.js";
@@ -44,6 +45,8 @@ panel.append(top);
 mountDimensionSwitch(top, store, { fresh: (dimension) => (dimension === "3d" ? example3dScene() : exampleScene()) });
 mountExamplesPicker(panel, store, { onLoadFlat: () => graph.fitView(store.scene.view) });
 mountParameterList(panel, store, { sweepMs: () => SWEEP_MS[parameterSpeed] });
+// "+ Add slider k" in the error lines of every list.
+mountMissingParameters(panel, store);
 
 // The lists and view settings of each dimension; only the scene's dimension is shown.
 const flat = panelGroup("2d");

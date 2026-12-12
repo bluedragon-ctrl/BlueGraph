@@ -111,6 +111,47 @@ describe("compileFunction: friendly errors", () => {
     expect([e.start, e.end]).toEqual([4, 5]);
   });
 
+  it("names a missing one-letter parameter", () => {
+    expect(error("k*x^2").missing).toBe("k");
+    expect(error("k*x^2").message).toMatch(/add a slider k/);
+    expect(error("x + y").missing).toBeUndefined();
+    expect(error("x + foo").missing).toBeUndefined();
+  });
+
+  it("finds a missing parameter glued to known names", () => {
+    const e = error("kx + 1");
+    expect(e.message).toMatch(/Did you mean k\*x\? There is no slider k yet/);
+    expect(e.missing).toBe("k");
+    expect([e.start, e.end]).toEqual([0, 2]);
+    expect(error("2abx").missing).toBeUndefined();
+  });
+
+  it("finds a missing parameter in front of a function or parentheses", () => {
+    expect(error("ksin(x)").message).toMatch(/Did you mean k\*sin\( \.\.\. \)\? There is no slider k yet/);
+    expect(error("ksin(x)").missing).toBe("k");
+    expect(error("kxcos(x)").missing).toBe("k");
+    expect(error("k(x + 1)").message).toMatch(/write k\*\( \.\.\. \)/);
+    expect(error("k(x + 1)").missing).toBe("k");
+    expect(error("foo(x)").missing).toBeUndefined();
+  });
+
+  it("tells how to write the expression once the parameter exists", () => {
+    expect(error("k*x").fix).toBeUndefined();
+    expect(error("kx + 1").fix).toBe("k*x");
+    expect(error("ksin(x)").fix).toBe("k*sin");
+    expect(error("k(x + 1)").fix).toBe("k*");
+    expect(error("kxcos(x)").fix).toBe("k*x*cos");
+  });
+
+  it("suggests multiplication for a known name glued to a function", () => {
+    const e = compileFunction("ksin(x)", { k: 2 });
+    expect(e.ok).toBe(false);
+    if (e.ok) return;
+    expect(e.error.message).toMatch(/Did you mean k\*sin\( \.\.\. \)\?$/);
+    expect(e.error.missing).toBeUndefined();
+    expect(error("xsin(x)").message).toMatch(/Did you mean x\*sin/);
+  });
+
   it("suggests multiplication for glued names", () => {
     expect(error("ex").message).toMatch(/e\*x/);
     expect(error("xpi").message).toMatch(/x\*pi/);

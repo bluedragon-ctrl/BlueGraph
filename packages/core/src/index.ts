@@ -146,6 +146,8 @@ export {
 } from "./region.js";
 export { PENCIL_COLORS, nextColor, nextItemId, nextParameterName } from "./naming.js";
 export {
+  itemIdProblem,
+  renameItem,
   addItem,
   itemErrors,
   newFunction,

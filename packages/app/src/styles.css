@@ -200,6 +200,40 @@ select {
   min-width: 0;
 }
 
+/* The name of a function (its id), small above its expression; shadings and tangents list it under this name. */
+.fn-name {
+  display: block;
+  width: 100%;
+  height: 20px;
+  margin: 0 0 2px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 12px/18px ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+.fn-name:hover {
+  border-color: var(--line);
+}
+
+.fn-name:focus {
+  border-color: var(--fn-color);
+  outline: none;
+  background: #fff;
+  color: var(--ink);
+}
+
+.fn-name:invalid {
+  border-color: var(--error);
+}
+
+/* Keep the checkbox, colour and × level with the expression, below the name. */
+.fn:has(> .fn-main > .fn-name) > :is(.fn-visible, .fn-color, .fn-remove) {
+  translate: 0 22px;
+}
+
 .fn-field {
   display: flex;
   align-items: center;
@@ -261,6 +295,25 @@ select {
   font-weight: 700;
   text-decoration: underline wavy var(--error);
   text-underline-offset: 3px;
+}
+
+.fn-error-add {
+  display: block;
+  margin-top: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--error);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--error);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fn-error-add:hover,
+.fn-error-add:focus-visible {
+  background: var(--error);
+  color: #fff;
 }
 
 .fn-error-caret {

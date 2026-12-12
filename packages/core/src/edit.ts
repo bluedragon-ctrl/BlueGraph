@@ -595,6 +595,31 @@ export function removeItem(scene: Scene, id: string): Scene {
   return items.length === scene.items.length ? scene : { ...scene, items };
 }
 
+/** Fields that name another item by its id. */
+const REFERENCE_FIELDS = ["fId", "gId", "of"] as const;
+
+/** Why `next` cannot be the new id of item `id` (a short name such as f, parabola or g2), or null if it can. */
+export function itemIdProblem(scene: Pick<Scene, "items">, id: string, next: string): string | null {
+  if (next === "") return "Give it a name.";
+  if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(next)) return "A name starts with a letter and has only letters, digits and _.";
+  if (next.length > 24) return "That name is too long.";
+  if (next !== id && scene.items.some((i) => i.id === next)) return `Something else is already called ${next}.`;
+  return null;
+}
+
+/** Gives item `id` the id `next` and updates every item that names it (shadings, tangents, sections). Use `itemIdProblem` first. */
+export function renameItem(scene: Scene, id: string, next: string): Scene {
+  if (next === id || !scene.items.some((i) => i.id === id)) return scene;
+  const items = scene.items.map((item) => {
+    let out = item.id === id ? { ...item, id: next } : item;
+    for (const field of REFERENCE_FIELDS) {
+      if ((out as Record<string, unknown>)[field] === id) out = { ...out, [field]: next };
+    }
+    return out;
+  });
+  return { ...scene, items };
+}
+
 /** Changes some fields of one item (see `patchItem`); an unknown id leaves the scene as it is. */
 export function updateItem(scene: Scene, id: string, patch: ItemPatch): Scene {
   let changed = false;
