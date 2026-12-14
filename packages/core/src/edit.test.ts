@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addItem, itemErrors, newFunction, newRegion, newTangent, patchItem, removeItem, sameExpr, setRegionShape, updateItem } from "./edit.js";
+import { addItem, itemErrors, itemIdProblem, renameItem, newFunction, newRegion, newTangent, patchItem, removeItem, sameExpr, setRegionShape, updateItem } from "./edit.js";
 import { PENCIL_COLORS, nextItemId } from "./naming.js";
 import { createScene, parseScene, type FunctionItem, type Item, type Scene } from "./scene.js";
 
@@ -136,5 +136,62 @@ describe("scene edits", () => {
     expect(itemErrors(region).map((e) => e.field)).toEqual(["f", "g"]);
     expect(itemErrors(newRegion(createScene(), { inequality: "y >" }))[0]?.field).toBe("inequality");
     expect(itemErrors(newRegion(createScene(), { f: "x" }))).toEqual([]);
+  });
+});
+
+describe("renameItem", () => {
+  function scene(): Scene {
+    const parsed = parseScene({
+      items: [
+        { kind: "function", id: "f1", expr: "x^2" },
+        { kind: "function", id: "f2", expr: "x" },
+        { kind: "region", id: "r", shape: "between", fId: "f1", gId: "f2", domain: { min: 0, max: 1 } },
+        { kind: "tangent", id: "t", fId: "f1", at: "1" },
+      ],
+    });
+    if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
+    return parsed.scene;
+  }
+
+  it("renames the item and every reference to it", () => {
+    const s = renameItem(scene(), "f1", "parabola");
+    expect(s.items.map((i) => i.id)).toEqual(["parabola", "f2", "r", "t"]);
+    expect(s.items[2]).toMatchObject({ fId: "parabola", gId: "f2" });
+    expect(s.items[3]).toMatchObject({ fId: "parabola" });
+    expect(itemErrors(s.items[2]!, {}, s.items)).toEqual([]);
+  });
+
+  it("renames section references to solids", () => {
+    const parsed = parseScene({
+      dimension: "3d",
+      items: [
+        { kind: "solid", id: "s1", shape: "cube" },
+        { kind: "section", id: "c", shape: "cut", of: "s1", equation: "z = 1" },
+      ],
+    });
+    if (!parsed.ok) throw new Error(parsed.errors.join("\n"));
+    expect(renameItem(parsed.scene, "s1", "box").items[1]).toMatchObject({ of: "box" });
+  });
+
+  it("leaves the scene alone for the same or an unknown id", () => {
+    const s = scene();
+    expect(renameItem(s, "f1", "f1")).toBe(s);
+    expect(renameItem(s, "nope", "x2")).toBe(s);
+  });
+});
+
+describe("itemIdProblem", () => {
+  const s = { items: [{ id: "f1" }, { id: "f2" }] as Item[] };
+  it("accepts short names", () => {
+    expect(itemIdProblem(s, "f1", "parabola")).toBeNull();
+    expect(itemIdProblem(s, "f1", "f1")).toBeNull();
+    expect(itemIdProblem(s, "f1", "g_2")).toBeNull();
+  });
+  it("rejects empty, odd, long and taken names", () => {
+    expect(itemIdProblem(s, "f1", "")).toMatch(/name/);
+    expect(itemIdProblem(s, "f1", "2f")).toMatch(/starts with a letter/);
+    expect(itemIdProblem(s, "f1", "my curve")).toMatch(/letters, digits/);
+    expect(itemIdProblem(s, "f1", "a".repeat(25))).toMatch(/too long/);
+    expect(itemIdProblem(s, "f1", "f2")).toMatch(/already called f2/);
   });
 });

@@ -170,6 +170,29 @@ describe("function list", () => {
     expect(items()).toEqual([{ id: "f2", kind: "function", expr: "", color: PENCIL_COLORS[1], visible: false }]);
   });
 
+  it("shows each function's name and renames it when the field is left", () => {
+    mount(scene([{ id: "f1", expr: "x^2" }, { id: "f2", expr: "x" }]));
+    const name = byLabel<HTMLInputElement>("Name of function 1");
+    expect(name.value).toBe("f1");
+    name.value = "parabola";
+    name.dispatchEvent(new Event("change"));
+    expect(items().map((i) => i.id)).toEqual(["parabola", "f2"]);
+    expect(byLabel<HTMLInputElement>("Name of function 1").value).toBe("parabola");
+  });
+
+  it("puts back a name that is taken or invalid", () => {
+    mount(scene([{ id: "f1", expr: "x^2" }, { id: "f2", expr: "x" }]));
+    const name = byLabel<HTMLInputElement>("Name of function 1");
+    for (const bad of ["f2", "", "2 cats"]) {
+      name.value = bad;
+      name.dispatchEvent(new Event("input"));
+      expect(name.validationMessage).not.toBe("");
+      name.dispatchEvent(new Event("change"));
+      expect(name.value).toBe("f1");
+      expect(items().map((i) => i.id)).toEqual(["f1", "f2"]);
+    }
+  });
+
   it("detaches cleanly", () => {
     mount(scene([{ id: "a", expr: "x" }]));
     unmount();

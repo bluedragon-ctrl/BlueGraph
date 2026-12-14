@@ -1,6 +1,7 @@
 /**
  * The inline error line under an expression field: the message, then the
- * text with the faulty part marked (or a caret where something is missing).
+ * text with the faulty part marked (or a caret where something is missing),
+ * and, when a one-letter name is not defined, a button that adds its slider.
  */
 import { itemErrors, sceneParams, type ExpressionError, type FieldError, type Item, type Scene } from "@bluegraph/core";
 
@@ -33,4 +34,19 @@ export function fillErrorLine(p: HTMLElement, text: string, error: ExpressionErr
   mark.textContent = end > start ? text.slice(start, end) : "​";
   code.append(text.slice(0, start), mark, text.slice(end));
   p.append(message, code);
+  // A letter that is not a parameter yet: one click adds its slider (see missing-parameter.ts).
+  if (error.missing !== undefined) {
+    const add = doc.createElement("button");
+    add.type = "button";
+    add.className = "fn-error-add";
+    add.dataset.parameter = error.missing;
+    // Where the fix goes: the marked text and its place in the field.
+    if (error.fix !== undefined) {
+      add.dataset.fix = error.fix;
+      add.dataset.start = String(start);
+      add.dataset.token = text.slice(start, end);
+    }
+    add.textContent = `+ Add slider ${error.missing}`;
+    p.append(add);
+  }
 }

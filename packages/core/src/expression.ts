@@ -19,6 +19,10 @@ export interface ExpressionError {
   start: number;
   /** Index after the last character of the problem (equal to `start` for a position). */
   end: number;
+  /** A one-letter name the expression uses that is not defined: adding a parameter (a slider) with this name may fix it. */
+  missing?: string;
+  /** Text to put in place of `start` … `end` that, with the missing parameter, makes the expression valid ("k*x" for "kx"). */
+  fix?: string;
 }
 
 /** A checked, compiled expression. */
@@ -119,6 +123,10 @@ class CheckError extends Error {
   constructor(
     message: string,
     readonly token?: string,
+    /** A parameter name that would make the expression valid. */
+    readonly missing?: string,
+    /** Replacement for the token that makes the expression valid (once `missing` exists). */
+    readonly fix?: string,
   ) {
     super(message);
   }
@@ -265,6 +273,21 @@ function splitIntoKnownNames(name: string, known: readonly string[]): string | n
   return parts.length > 1 ? parts.join("*") : null;
 }
 
+/**
+ * Splits `name` into known names (variables, constants) and one new letter
+ * that could be a parameter: "kx" → k*x with letter k. Null if no single new
+ * letter does it.
+ */
+function splitWithNewParameter(name: string, variables: readonly string[]): { product: string; letter: string } | null {
+  const known = [...variables, ...Object.keys(CONSTANTS)];
+  for (const letter of new Set(name)) {
+    if (!isParameterName(letter) || known.includes(letter)) continue;
+    const product = name === letter ? letter : splitIntoKnownNames(name, [...known, letter]);
+    if (product) return { product, letter };
+  }
+  return null;
+}
+
 type Eval = (values: ArrayLike<number>) => number;
 
 function compileNode(node: MathNode, variables: readonly string[]): Eval {
@@ -289,6 +312,14 @@ function compileNode(node: MathNode, variables: readonly string[]): Eval {
       if (split) throw new CheckError(`Unknown name "${name}". Did you mean ${split}?`, name);
       if (name === "y" && !variables.includes("y")) {
         throw new CheckError("Use x here: write only the right-hand side of y = ...", name);
+      }
+      if (isParameterName(name)) {
+        throw new CheckError(`Unknown name "${name}". Use ${variables.join(", ")}, pi, e or a function such as sin(x), or add a slider ${name}.`, name, name);
+      }
+      // "kx" without a parameter k: a new parameter would make it k*x.
+      const glued = splitWithNewParameter(name, variables);
+      if (glued && glued.product.includes("*")) {
+        throw new CheckError(`Unknown name "${name}". Did you mean ${glued.product}? There is no slider ${glued.letter} yet.`, name, glued.letter, glued.product);
       }
       throw new CheckError(`Unknown name "${name}". Use ${variables.join(", ")}, pi, e or a function such as sin(x).`, name);
     }
@@ -325,8 +356,23 @@ function compileNode(node: MathNode, variables: readonly string[]): Eval {
         if (variables.includes(name) || lookup(CONSTANTS, name) !== undefined) {
           throw new CheckError(`${name} is not a function. Write ${name}*( ... ) to multiply.`, name);
         }
+        if (isParameterName(name)) {
+          throw new CheckError(`Unknown name "${name}". There is no slider ${name} yet; to multiply, write ${name}*( ... ).`, name, name, `${name}*`);
+        }
         const hint = lookup(HINTS, name);
         if (hint) throw new CheckError(`Unknown function "${name}". Did you mean ${hint}?`, name);
+        // "ksin(x)": k*sin(x) was meant; without a parameter k, a new one would make it valid.
+        for (const fn of Object.keys(FUNCTIONS).sort((a, b) => b.length - a.length)) {
+          if (fn.length >= name.length || !name.endsWith(fn)) continue;
+          const prefix = name.slice(0, -fn.length);
+          const known = [...variables, ...Object.keys(CONSTANTS)].includes(prefix) ? prefix : splitIntoKnownNames(prefix, [...variables, ...Object.keys(CONSTANTS)]);
+          if (known) throw new CheckError(`Unknown function "${name}". Did you mean ${known}*${fn}( ... )?`, name);
+          const glued = splitWithNewParameter(prefix, variables);
+          if (glued) {
+            const fix = `${glued.product}*${fn}`;
+            throw new CheckError(`Unknown function "${name}". Did you mean ${fix}( ... )? There is no slider ${glued.letter} yet.`, name, glued.letter, fix);
+          }
+        }
         throw new CheckError(`Unknown function "${name}".`, name);
       }
       const n = fnNode.args.length;
@@ -372,9 +418,15 @@ export function compileExpression(source: string, options: CompileOptions = {}):
   const variables = options.variables ?? ["x"];
   const { text, origin, bar } = normalize(source);
   if (bar) return { ok: false, error: bar };
-  const fail = (message: string, at: number, length: number): CompileResult => ({
+  const fail = (message: string, at: number, length: number, missing?: string, fix?: string): CompileResult => ({
     ok: false,
-    error: { message, start: origin[at], end: length > 0 ? origin[at + length - 1] + 1 : origin[at] },
+    error: {
+      message,
+      start: origin[at],
+      end: length > 0 ? origin[at + length - 1] + 1 : origin[at],
+      ...(missing !== undefined ? { missing } : {}),
+      ...(fix !== undefined ? { fix } : {}),
+    },
   });
 
   const from = rightHandSideStart(text, variables);
@@ -396,7 +448,7 @@ export function compileExpression(source: string, options: CompileOptions = {}):
   } catch (e) {
     if (!(e instanceof CheckError)) return fail("Can't read this expression.", from, text.length - from);
     const { at, length } = locate(text, from, e.token);
-    return fail(e.message, at, length);
+    return fail(e.message, at, length, e.missing, e.fix);
   }
   return { ok: true, expression: { source, variables, evaluate: run } };
 }

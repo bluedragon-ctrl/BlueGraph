@@ -27,6 +27,7 @@ import type { PencilClient } from "./pencil-client.js";
 import { createViewTransform, equalAspectView, zoomCamera, type Camera, type View } from "@bluegraph/core";
 import { dragView, formatPoint, orbitDrag, pinchCamera, pinchView, resizeView, wheelZoomFactor, zoomViewAt, type Point } from "./gestures.js";
 import { setCamera, setView } from "./scene-edit.js";
+import { createShownScene } from "./shown-scene.js";
 import type { SceneStore } from "./store.js";
 
 export type Look = "pencil" | "clean";
@@ -92,6 +93,9 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   let frame = 0;
   /** Bumped by every change; a pencil picture for an older one is thrown away. */
   let version = 0;
+  // The scene to draw: items with a typing error show their last good version, faded.
+  const shownScene = createShownScene();
+  const shown = () => shownScene(store.scene);
   const idle = new IdleTimer(options.pencilDelay ?? 250, startPencil);
 
   /** "off" (clean look), "waiting" (for quiet), "drawing" (in the worker) or "shown". Read by tests and screenshots. */
@@ -108,6 +112,8 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
 
   /** The scene or the size changed: show the clean drawing and start over with the pencil one. */
   function changed(): void {
+    // Sees every scene, so it knows the last error-free version of each item.
+    shown();
     version++;
     schedule();
     showCoords();
@@ -126,7 +132,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     const started = version;
     const size = { width, height, pixelRatio: Math.min(PENCIL_MAX_PIXEL_RATIO, win.devicePixelRatio || 1) };
     setPencilState("drawing");
-    pencil.render(store.scene, size, "view").then(
+    pencil.render(shown(), size, "view").then(
       (result) => {
         const bitmap = result?.bitmap;
         if (!bitmap) return;
@@ -163,7 +169,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
       bitmap.close();
       overlay.classList.add("is-shown", "is-replaying");
     };
-    pencil.render(store.scene, size, "draw", show, drawMs).then(
+    pencil.render(shown(), size, "draw", show, drawMs).then(
       (result) => {
         const bitmap = result?.bitmap;
         if (!bitmap) return;
@@ -189,8 +195,8 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
       canvas.width = w;
       canvas.height = h;
     }
-    if (look === "pencil") renderLite(ctx, store.scene, { width, height, pixelRatio, factory });
-    else renderClean(ctx, store.scene, { width, height, pixelRatio });
+    if (look === "pencil") renderLite(ctx, shown(), { width, height, pixelRatio, factory });
+    else renderClean(ctx, shown(), { width, height, pixelRatio });
   }
 
   function schedule(): void {
@@ -354,13 +360,13 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
       if (width === 0 || height === 0) return null;
       const size = { width, height, pixelRatio: EXPORT_PIXEL_RATIO };
       if (look === "pencil" && pencil) {
-        const result = await pencil.render(store.scene, size, "export");
+        const result = await pencil.render(shown(), size, "export");
         if (result?.png) return result.png;
       }
       const out = doc.createElement("canvas");
       out.width = width * EXPORT_PIXEL_RATIO;
       out.height = height * EXPORT_PIXEL_RATIO;
-      renderClean(out.getContext("2d")!, store.scene, size);
+      renderClean(out.getContext("2d")!, shown(), size);
       return new Promise((resolve) => out.toBlob(resolve, "image/png"));
     },
     destroy() {
