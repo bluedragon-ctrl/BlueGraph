@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { DEFAULT_VIEW, createScene, type View } from "@bluegraph/core";
+import { createScene, type View } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setView } from "./scene-edit.js";
 import { SceneStore } from "./store.js";
@@ -81,10 +81,8 @@ describe("view range fields", () => {
     expect(input("x to").value).toBe("1");
   });
 
-  it("asks the graph to equalise the scale or reset", () => {
-    container.querySelector<HTMLButtonElement>(".range-buttons button:first-child")!.click();
+  it("asks the graph to equalise the scale", () => {
+    container.querySelector<HTMLButtonElement>(".range-buttons button")!.click();
     expect(onEqualScale).toHaveBeenLastCalledWith(store.scene.view);
-    container.querySelector<HTMLButtonElement>(".range-buttons button:last-child")!.click();
-    expect(onEqualScale).toHaveBeenLastCalledWith(DEFAULT_VIEW);
   });
 });

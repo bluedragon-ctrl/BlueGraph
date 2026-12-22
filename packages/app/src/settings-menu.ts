@@ -1,21 +1,21 @@
 /**
  * The settings menu: a "Settings" button that opens
- * the paper (plain or squared), the neatness slider (loose sketch …
- * ruler-precise), the speed of "being drawn" and the speed of playing
+ * the paper (plain or squared), the grid switch, the neatness slider (loose
+ * sketch … ruler-precise), the speed of "being drawn" and the speed of playing
  * sliders.
  *
- * Paper and neatness are part of the scene; the speeds are viewing
+ * Paper, grid and neatness are part of the scene; the speeds are viewing
  * choices of this browser. The menu opens in the flow of the panel, so the
  * scrolling panel never clips it.
  */
 import type { Paper } from "@bluegraph/core";
 import type { Look } from "./graph.js";
-import { setNeatness, setPaper } from "./scene-edit.js";
+import { setGrid, setNeatness, setPaper } from "./scene-edit.js";
 import type { Speed } from "./speeds.js";
 import type { SceneStore } from "./store.js";
 
 export interface SettingsMenuOptions {
-  /** The look at the start; it is switched in the "View" panel (view-panel.ts). */
+  /** The look at the start; it is switched in the toolbar on the graph (graph-toolbar.ts). */
   look: Look;
   drawSpeed: Speed;
   onDrawSpeedChange(speed: Speed): void;
@@ -77,6 +77,12 @@ export function mountSettingsMenu(container: HTMLElement, store: SceneStore, opt
 
   const paper = select("Paper", "settings-paper", PAPERS, (value) => store.update((s) => setPaper(s, value)));
 
+  const gridLabel = make("label", "look-row");
+  const grid = make("input", "look-grid");
+  grid.type = "checkbox";
+  grid.addEventListener("change", () => store.update((s) => setGrid(s, grid.checked)));
+  gridLabel.append(grid, "Grid");
+
   const neatLabel = make("label", "look-row");
   neatLabel.append("Neatness");
   const neatness = make("input", "look-neatness");
@@ -102,9 +108,8 @@ export function mountSettingsMenu(container: HTMLElement, store: SceneStore, opt
   sweep.field.value = options.parameterSpeed;
 
   // Settings that only the pencil look uses.
-  const pencilOnly = make("div", "look-pencil");
-  pencilOnly.append(paper.row, neatLabel, draw.row);
-  popup.append(pencilOnly, sweep.row);
+  const pencilOnly = [paper.row, neatLabel, draw.row];
+  popup.append(paper.row, gridLabel, neatLabel, draw.row, sweep.row);
   root.append(toggle, popup);
   container.append(root);
 
@@ -132,17 +137,18 @@ export function mountSettingsMenu(container: HTMLElement, store: SceneStore, opt
   function showScene(): void {
     const scene = store.scene;
     paper.field.value = scene.paper;
+    grid.checked = scene.grid;
     neatness.value = String(scene.neatness);
     neatness.setAttribute("aria-valuetext", neatnessText(scene.neatness));
   }
 
   const setLook = (look: Look) => {
-    pencilOnly.hidden = look !== "pencil";
+    for (const row of pencilOnly) row.hidden = look !== "pencil";
   };
   setLook(options.look);
   showScene();
   const unsubscribe = store.subscribe((scene, previous) => {
-    if (scene.paper !== previous.paper || scene.neatness !== previous.neatness) showScene();
+    if (scene.paper !== previous.paper || scene.grid !== previous.grid || scene.neatness !== previous.neatness) showScene();
   });
   return {
     setLook,

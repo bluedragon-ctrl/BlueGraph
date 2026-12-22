@@ -55,12 +55,6 @@ describe("box ranges", () => {
     expect(store.scene.box).toEqual({ xMin: -4, xMax: 4, yMin: -4, yMax: 4, zMin: -3, zMax: 5 });
     expect(field("z from").value).toBe("-3");
   });
-
-  it("puts the camera back", () => {
-    store.update((s) => ({ ...s, camera: { azimuth: 100, elevation: -40, zoom: 3 } }));
-    [...container.querySelectorAll("button")].find((b) => b.textContent === "Reset camera")!.click();
-    expect(store.scene.camera).toEqual({ azimuth: 30, elevation: 25, zoom: 1 });
-  });
 });
 
 describe("surface list", () => {

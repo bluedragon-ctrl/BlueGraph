@@ -1,4 +1,5 @@
-import { mountAddMenu } from "./add-menu.js";
+import { DEFAULT_CAMERA, DEFAULT_VIEW } from "@bluegraph/core";
+import { addMenuFor, mountAddMenu } from "./add-menu.js";
 import { mountAnalysisPanel } from "./analysis-panel.js";
 import { mountLabelList, mountPointList, mountTangentList } from "./annotation-lists.js";
 import { mountImplicitList, mountParametricList, mountPolarList } from "./curve-lists.js";
@@ -10,6 +11,7 @@ import { mountRevolutionList } from "./revolution-list.js";
 import { mountConicList, mountCutList, mountSliceList } from "./section-list.js";
 import { mountParameterList } from "./parameter-list.js";
 import { mountGraph } from "./graph.js";
+import { mountGraphToolbar } from "./graph-toolbar.js";
 import { example3dScene, exampleScene } from "./example.js";
 import { mountExamplesPicker } from "./examples-picker.js";
 import { browserStorage, loadSaved, startAutosave } from "./autosave.js";
@@ -17,7 +19,7 @@ import { mountHistoryControls } from "./history-controls.js";
 import { connectLive } from "./live.js";
 import { mountKeypad } from "./keypad.js";
 import { mountMissingParameters } from "./missing-parameter.js";
-import { mountLookControls } from "./look-controls.js";
+import { setCamera } from "./scene-edit.js";
 import { mountSettingsMenu } from "./settings-menu.js";
 import { DRAW_MS, SWEEP_MS, type Speed } from "./speeds.js";
 import { mountRegionList } from "./region-list.js";
@@ -52,8 +54,10 @@ top.className = "panel-top";
 panel.append(top);
 mountDimensionSwitch(top, store, { fresh: (dimension) => saved?.scenes[dimension] ?? (dimension === "3d" ? example3dScene() : exampleScene()) });
 mountHistoryControls(top, store);
-mountExamplesPicker(panel, store, { onLoadFlat: () => graph.fitView(store.scene.view) });
-mountParameterList(panel, store, { sweepMs: () => SWEEP_MS[parameterSpeed] });
+// Where every graph starts: "+ Add" (one menu per dimension) and the examples.
+const start = document.createElement("div");
+start.className = "panel-start";
+panel.append(start);
 // "+ Add slider k" in the error lines of every list.
 mountMissingParameters(panel, store);
 
@@ -67,7 +71,6 @@ mountRegionList(flat, store);
 mountPointList(flat, store);
 mountTangentList(flat, store);
 mountLabelList(flat, store);
-mountAddMenu(flat);
 mountAnalysisPanel(flat, store);
 const space = panelGroup("3d");
 mountSurfaceList(space, store);
@@ -76,22 +79,20 @@ mountRevolutionList(space, store);
 mountCutList(space, store);
 mountSliceList(space, store);
 mountConicList(space, store);
-mountAddMenu(space);
-// The "View" panel, below the lists: the ranges of each dimension, the look and the grid.
-const view = mountViewPanel(panel, store, {
-  look: graph.look,
-  onLookChange: (look) => {
-    graph.setLook(look);
-    lookControls.setLook(look);
-    settings.setLook(look);
-    panel.dataset.look = look;
-  },
-});
+// The sliders of both dimensions are above the lists; they come last in the "+ Add" menus.
+const addMenus = [addMenuFor(flat), addMenuFor(space)] as const;
+mountAddMenu(flat, start);
+mountAddMenu(space, start);
+mountExamplesPicker(start, store, { onLoadFlat: () => graph.fitView(store.scene.view) });
+mountParameterList(panel, store, { sweepMs: () => SWEEP_MS[parameterSpeed], addMenus });
+panel.append(flat, space);
+// The "View" panel, below the lists: the ranges of each dimension.
+const view = mountViewPanel(panel);
 mountViewRanges(view.flat, store, { onEqualScale: (v) => graph.fitView(v) });
 mountBoxRanges(view.space, store);
 const showGroups = () => {
-  flat.hidden = view.flat.hidden = store.scene.dimension !== "2d";
-  space.hidden = view.space.hidden = store.scene.dimension !== "3d";
+  flat.hidden = view.flat.hidden = addMenus[0].root.hidden = store.scene.dimension !== "2d";
+  space.hidden = view.space.hidden = addMenus[1].root.hidden = store.scene.dimension !== "3d";
 };
 showGroups();
 store.subscribe((scene, previous) => {
@@ -101,8 +102,17 @@ store.subscribe((scene, previous) => {
 // The style menus of 3D items are for the clean look only.
 panel.dataset.look = graph.look;
 
-const lookControls = mountLookControls(panel, {
+mountGraphToolbar(graphArea, {
   look: graph.look,
+  onLookChange: (look) => {
+    graph.setLook(look);
+    settings.setLook(look);
+    panel.dataset.look = look;
+  },
+  onReset: () => {
+    if (store.scene.dimension === "3d") store.update((s) => setCamera(s, { ...DEFAULT_CAMERA }));
+    else graph.fitView(DEFAULT_VIEW);
+  },
   onReplay: () => graph.replay(DRAW_MS[drawSpeed]),
   onExport: async () => {
     const png = await graph.exportPng();
@@ -132,7 +142,6 @@ function panelGroup(dimension: "2d" | "3d"): HTMLElement {
   const group = document.createElement("div");
   group.className = "panel-group";
   group.dataset.dimension = dimension;
-  panel.append(group);
   return group;
 }
 

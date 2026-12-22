@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { createScene } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { setNeatness, setPaper } from "./scene-edit.js";
+import { setGrid, setNeatness, setPaper } from "./scene-edit.js";
 import { mountSettingsMenu, neatnessText, type SettingsMenu } from "./settings-menu.js";
 import type { Speed } from "./speeds.js";
 import { SceneStore } from "./store.js";
@@ -72,6 +72,20 @@ describe("settings menu", () => {
     expect(slider.getAttribute("aria-valuetext")).toBe("sketchy");
   });
 
+  it("switches the grid off and on, in 2D and 3D", () => {
+    const grid = q<HTMLInputElement>(".look-grid");
+    for (const dimension of ["2d", "3d"] as const) {
+      store.set(createScene(dimension));
+      expect(grid.checked).toBe(true);
+      grid.click();
+      expect(store.scene.grid).toBe(false);
+      grid.click();
+      expect(store.scene.grid).toBe(true);
+    }
+    store.update((s) => setGrid(s, false));
+    expect(grid.checked).toBe(false);
+  });
+
   it("reports the speeds", () => {
     change(".settings-draw-speed", "slow");
     change(".settings-parameter-speed", "fast");
@@ -86,10 +100,11 @@ describe("settings menu", () => {
   });
 
   it("hides the pencil settings in the clean look", () => {
+    const hidden = () => [".settings-paper", ".look-grid", ".look-neatness", ".settings-draw-speed", ".settings-parameter-speed"].map((s) => q(s).closest<HTMLElement>(".look-row")!.hidden);
     menu.setLook("clean");
-    expect(q(".look-pencil").hidden).toBe(true);
+    expect(hidden()).toEqual([true, false, true, true, false]);
     menu.setLook("pencil");
-    expect(q(".look-pencil").hidden).toBe(false);
+    expect(hidden()).toEqual([false, false, false, false, false]);
   });
 
   it("describes neatness in words", () => {
