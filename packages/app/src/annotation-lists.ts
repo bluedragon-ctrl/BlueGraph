@@ -44,7 +44,7 @@ export function mountPointList(container: HTMLElement, store: SceneStore): () =>
     label: "Points",
     listClass: "an-list",
     rowClass: "fn an",
-    add: { group: "Annotations", label: "Point" },
+    add: { group: "Annotations", label: "Point", example: "(2, 4)" },
     noun: "point",
     items: (scene) => scene.items.filter((i: Item): i is PointItem => i.kind === "point"),
     create: (scene) => newPoint(scene),
@@ -78,7 +78,7 @@ export function mountTangentList(container: HTMLElement, store: SceneStore): () 
     label: "Tangents",
     listClass: "an-list",
     rowClass: "fn an",
-    add: { group: "Annotations", label: "Tangent" },
+    add: { group: "Annotations", label: "Tangent", example: "touches a curve at x = 1" },
     noun: "tangent",
     items: (scene) => scene.items.filter((i: Item): i is TangentItem => i.kind === "tangent"),
     create: (scene) => newTangent(scene),
@@ -106,7 +106,7 @@ function tangentBody(doc: Document, id: string, edit: (patch: ItemPatch) => void
     },
     edit,
   });
-  const at = expressionInput(doc, "e.g. 1, or a parameter such as a", (v) => edit({ at: v }));
+  const at = expressionInput(doc, "e.g. 1 or a", (v) => edit({ at: v }));
   const error = errorLine(doc, `an-error-${id}`);
   for (const i of [graph.select, graph.input, at]) i.setAttribute("aria-describedby", error.id);
   const main = el(doc, "div", "fn-main an-main");
@@ -120,7 +120,7 @@ export function mountLabelList(container: HTMLElement, store: SceneStore): () =>
     label: "Labels",
     listClass: "an-list",
     rowClass: "fn an",
-    add: { group: "Annotations", label: "Label" },
+    add: { group: "Annotations", label: "Label", example: "handwritten text" },
     noun: "label",
     items: (scene) => scene.items.filter((i: Item): i is LabelItem => i.kind === "label"),
     create: (scene) => newLabel(scene, { text: "Label" }),

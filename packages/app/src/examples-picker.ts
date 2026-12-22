@@ -1,5 +1,5 @@
 /**
- * The "Teaching graphs" menu: a list of ready-made graphs (examples.ts),
+ * The "Examples…" menu: a list of ready-made graphs (examples.ts),
  * grouped by topic. Choosing one replaces the graph and shows what to try.
  */
 import { EXAMPLES, exampleToScene } from "./examples.js";
@@ -16,14 +16,14 @@ export function mountExamplesPicker(container: HTMLElement, store: SceneStore, o
   root.className = "examples";
   const select = doc.createElement("select");
   select.className = "look-paper examples-select";
-  select.setAttribute("aria-label", "Teaching graphs");
+  select.setAttribute("aria-label", "Examples");
   const option = (text: string, value: string) => {
     const node = doc.createElement("option");
     node.textContent = text;
     node.value = value;
     return node;
   };
-  const placeholder = option("Load a teaching graph…", "");
+  const placeholder = option("Examples…", "");
   placeholder.disabled = true;
   select.append(placeholder);
   const groups = new Map<string, HTMLOptGroupElement>();

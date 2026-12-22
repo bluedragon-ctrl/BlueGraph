@@ -22,7 +22,7 @@ export function mountRevolutionList(container: HTMLElement, store: SceneStore): 
     label: "Solids of revolution",
     listClass: "an-list",
     rowClass: "fn an rv",
-    add: { group: "Objects", label: "Solid of revolution" },
+    add: { group: "Objects", label: "Solid of revolution", example: "y = √x turned" },
     noun: "solid of revolution",
     items: (scene) => scene.items.filter((i: Item): i is RevolutionItem => i.kind === "revolution"),
     create: (scene) => newRevolution(scene),

@@ -2,9 +2,9 @@
  * The shading list: one row per shaded region, added from the "+ Add" menu.
  *
  * A row has show/hide, colour, the kind of region and its fields, the
- * shading style and tone, and a remove button:
+ * shading style and darkness (its tone), and a remove button:
  *
- * - "Between graphs": each graph is one of the scene's functions (picked
+ * - "Area between": each graph is one of the scene's functions (picked
  *   from a list, so the shading follows it), a typed expression, or (the
  *   second one) the x-axis, as in "the area under f1".
  * - "Inequality": `y > 2x + 1`, `x^2 < y < x + 2`.
@@ -23,7 +23,7 @@ import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
 
 const SHAPES: { value: RegionItem["shape"]; label: string }[] = [
-  { value: "between", label: "Between graphs" },
+  { value: "between", label: "Area between" },
   { value: "inequality", label: "Inequality" },
 ];
 
@@ -58,7 +58,7 @@ export function mountRegionList(container: HTMLElement, store: SceneStore): () =
     label: "Shading",
     listClass: "rg-list",
     rowClass: "fn rg",
-    add: { group: "Annotations", label: "Shading" },
+    add: { group: "Annotations", label: "Shading", example: "area under a curve" },
     noun: "shading",
     items: (scene) => scene.items.filter((i: Item): i is RegionItem => i.kind === "region"),
     create: (scene) => newRegion(scene),
@@ -78,7 +78,7 @@ function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, 
   };
   const scene = () => store.scene;
   const graphs = {
-    f: graphPicker(doc, { slot: "f", prefix: "between", placeholder: "e.g. x^2", scene, current: current("f"), edit }),
+    f: graphPicker(doc, { slot: "f", prefix: "", placeholder: "e.g. x^2", scene, current: current("f"), edit }),
     g: graphPicker(doc, { slot: "g", prefix: "and", placeholder: "0 (the x-axis)", axis: true, scene, current: current("g"), edit }),
   };
   const inequality = expressionInput(doc, "e.g. y > 2x + 1", (value) => edit({ inequality: value }));
@@ -134,7 +134,7 @@ function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, 
   tone.step = "0.05";
   tone.addEventListener("input", () => edit({ tone: Number(tone.value) }));
   const toneLabel = el(doc, "label", "rg-tone-label");
-  toneLabel.append("Tone", tone);
+  toneLabel.append("Darkness", tone);
   const look = el(doc, "div", "rg-look");
   look.append(style, toneLabel);
 
@@ -175,7 +175,7 @@ function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement, 
   body.style.value = item.style;
   body.style.setAttribute("aria-label", `Style of shading ${n}`);
   if (Number(body.tone.value) !== item.tone) body.tone.value = String(item.tone);
-  body.tone.setAttribute("aria-label", `Tone of shading ${n}`);
+  body.tone.setAttribute("aria-label", `Darkness of shading ${n}`);
 
   const key = JSON.stringify([item, graphsKey(scene)]);
   if (body.checked !== key) {

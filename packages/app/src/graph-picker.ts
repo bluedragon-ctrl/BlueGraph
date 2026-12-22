@@ -26,7 +26,7 @@ const ID = "id:";
 
 export interface GraphPickerOptions {
   slot: GraphSlot;
-  /** Text before the select, e.g. "tangent of". */
+  /** Text before the select, e.g. "tangent of"; "" for none. */
   prefix: string;
   placeholder: string;
   /** Offer "the x-axis" (y = 0). */
@@ -59,10 +59,13 @@ export function graphPicker(doc: Document, options: GraphPickerOptions): GraphPi
     }
   });
   const box = el(doc, "div", "gp");
-  const label = el(doc, "span", "range-dash gp-prefix");
-  label.textContent = options.prefix;
   const top = el(doc, "div", "gp-top");
-  top.append(label, select);
+  if (options.prefix) {
+    const label = el(doc, "span", "range-dash gp-prefix");
+    label.textContent = options.prefix;
+    top.append(label);
+  }
+  top.append(select);
   box.append(top, field);
   return { box, select, input, field };
 }

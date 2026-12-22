@@ -1,5 +1,5 @@
 /**
- * The "+ Add graph" menu: one button for all the item lists of a panel group,
+ * The "+ Add" menu: one button for all the item lists of a panel group,
  * opening a list of what can be added, in named groups.
  *
  * Each item list registers an entry with the menu of its container
@@ -11,8 +11,8 @@ export interface AddEntry {
   /** The heading it is listed under. */
   group: string;
   label: string;
-  /** The form of what it adds, such as "y = f(x)". */
-  example?: string | undefined;
+  /** What it adds, for example "y = f(x)" or "area under a curve". */
+  example: string;
   /** What the list calls the item; marks the entry in the DOM. */
   noun: string;
   run(): void;
@@ -20,7 +20,7 @@ export interface AddEntry {
 
 export interface AddMenu {
   readonly root: HTMLElement;
-  /** The "+ Add graph" button. */
+  /** The "+ Add" button. */
   readonly button: HTMLButtonElement;
   /** Adds an entry at the end of its group. Returns a function that removes it. */
   register(entry: AddEntry): () => void;
@@ -58,7 +58,7 @@ function createAddMenu(doc: Document): AddMenu {
   const root = make("div", "add-menu");
   const button = make("button", "fn-add add-button");
   button.type = "button";
-  button.textContent = "+ Add graph";
+  button.textContent = "+ Add";
   button.setAttribute("aria-haspopup", "menu");
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-controls", id);
@@ -147,11 +147,9 @@ function createAddMenu(doc: Document): AddMenu {
     const label = make("span", "add-label");
     label.textContent = entry.label;
     item.append(label);
-    if (entry.example) {
-      const example = make("span", "add-example");
-      example.textContent = entry.example;
-      item.append(example);
-    }
+    const example = make("span", "add-example");
+    example.textContent = entry.example;
+    item.append(example);
     item.addEventListener("click", () => {
       close();
       entry.run();

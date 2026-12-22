@@ -102,7 +102,7 @@ export function mountPolarList(container: HTMLElement, store: SceneStore): () =>
 
   function body(doc: Document, id: string, edit: Edit) {
     const error = errorLine(doc, `cv-error-${id}`);
-    const r = expressionInput(doc, "e.g. 1 + cos(theta)", (v) => edit({ r: v }));
+    const r = expressionInput(doc, "e.g. 3cos(theta)", (v) => edit({ r: v }));
     r.setAttribute("aria-describedby", error.id);
     const { tMin, tMax, row } = rangeFields(doc, "θ", edit, error);
     const main = el(doc, "div", "fn-main an-main");

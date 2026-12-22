@@ -25,39 +25,39 @@ function change(input: HTMLInputElement | HTMLSelectElement, value: string): voi
 
 const withCube = () => addItem(createScene("3d"), newSolid(createScene("3d"), { shape: "cube", id: "b1" }));
 
-describe("plane cut list", () => {
+describe("cut list", () => {
   it("cuts the last solid through its middle and tells the section", () => {
     const { store, container } = setup(mountCutList, withCube());
-    chooseAdd(container, "plane cut");
+    chooseAdd(container, "cut");
     expect(store.scene.items[1]).toMatchObject({ id: "sec1", kind: "section", shape: "cut", of: "b1", equation: "x + y + z = 1" });
     expect(container.querySelector(".rv-volume")!.textContent).toBe("hexagon, A ≈ 5.196");
-    type(container.querySelector<HTMLInputElement>('[aria-label="Plane cut 1: plane"]')!, "z = 1");
+    type(container.querySelector<HTMLInputElement>('[aria-label="Cut 1: plane"]')!, "z = 1");
     expect(container.querySelector(".rv-volume")!.textContent).toBe("quadrilateral, A ≈ 4");
   });
 
   it("switches between an equation and three points, keeping the plane", () => {
     const { store, container } = setup(mountCutList, withCube());
-    chooseAdd(container, "plane cut");
-    change(container.querySelector<HTMLSelectElement>('[aria-label="Plane cut 1: plane given by"]')!, "points");
+    chooseAdd(container, "cut");
+    change(container.querySelector<HTMLSelectElement>('[aria-label="Cut 1: plane given by"]')!, "points");
     const cut = store.scene.items[1] as CutSection;
     expect(cut.equation).toBeUndefined();
     expect(cut.points).toHaveLength(3);
     expect(cut.points).toEqual([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
-    change(container.querySelector<HTMLInputElement>('[aria-label="Plane cut 1: point 1 z"]')!, "5");
+    change(container.querySelector<HTMLInputElement>('[aria-label="Cut 1: point 1 z"]')!, "5");
     expect((store.scene.items[1] as CutSection).points![0]![2]).toBe(5);
-    change(container.querySelector<HTMLSelectElement>('[aria-label="Plane cut 1: plane given by"]')!, "equation");
+    change(container.querySelector<HTMLSelectElement>('[aria-label="Cut 1: plane given by"]')!, "equation");
     expect((store.scene.items[1] as CutSection).equation).toMatch(/=/);
   });
 
   it("explains a plane that is not one and a solid that is gone", () => {
     const { store, container } = setup(mountCutList, withCube());
-    chooseAdd(container, "plane cut");
-    type(container.querySelector<HTMLInputElement>('[aria-label="Plane cut 1: plane"]')!, "x*y = 1");
+    chooseAdd(container, "cut");
+    type(container.querySelector<HTMLInputElement>('[aria-label="Cut 1: plane"]')!, "x*y = 1");
     expect(container.querySelector(".fn-error")!.textContent).toMatch(/must be linear/);
     store.update((s) => ({ ...s, items: s.items.filter((i) => i.id !== "b1") }));
-    type(container.querySelector<HTMLInputElement>('[aria-label="Plane cut 1: plane"]')!, "z = 1");
+    type(container.querySelector<HTMLInputElement>('[aria-label="Cut 1: plane"]')!, "z = 1");
     expect(container.querySelector(".fn-error")!.textContent).toMatch(/no solid or solid of revolution with id "b1"/);
-    expect(container.querySelector<HTMLSelectElement>('[aria-label="Plane cut 1: solid"]')!.selectedOptions[0]!.textContent).toBe("b1 (missing)");
+    expect(container.querySelector<HTMLSelectElement>('[aria-label="Cut 1: solid"]')!.selectedOptions[0]!.textContent).toBe("b1 (missing)");
   });
 });
 

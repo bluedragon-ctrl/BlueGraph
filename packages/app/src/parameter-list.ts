@@ -1,8 +1,10 @@
 /**
  * The parameter list: one row per parameter with its name, a slider, the
  * value and a play button that sweeps the slider to and fro, plus an "Add
- * parameter" button. Expressions of functions, points and tangents may use
- * the names (`a*x^2 + b`), so a slider redraws a whole family of graphs.
+ * slider" button. The app's texts call a parameter a slider; "parameter" is
+ * its name in the scene and the MCP tools. Expressions of functions, points
+ * and tangents may use the names (`a*x^2 + b`), so a slider redraws a whole
+ * family of graphs.
  *
  * The slider's range (from … to …) is under each row. A row only edits the
  * scene through the store and shows the store's scene.
@@ -37,11 +39,11 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
   const doc = container.ownerDocument;
   const win = doc.defaultView!;
   const section = el(doc, "section", "parameters");
-  section.setAttribute("aria-label", "Parameters");
+  section.setAttribute("aria-label", "Sliders");
   const list = el(doc, "ul", "pm-list");
   const add = el(doc, "button", "fn-add pm-add");
   add.type = "button";
-  add.textContent = "+ Add parameter";
+  add.textContent = "+ Add slider";
   add.addEventListener("click", () => {
     if (nextParameterName(store.scene) === null) return;
     const item = newParameter(store.scene);
@@ -92,7 +94,7 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
   function showPlaying(row: Row, on: boolean): void {
     row.play.setAttribute("aria-pressed", String(on));
     row.play.textContent = on ? "❚❚" : "▶";
-    row.play.setAttribute("aria-label", `${on ? "Stop" : "Play"} parameter ${row.name.value || ""}`.trim());
+    row.play.setAttribute("aria-label", `${on ? "Stop" : "Play"} slider ${row.name.value || ""}`.trim());
   }
 
   function createRow(id: string): Row {
@@ -115,7 +117,7 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
     for (const [k, v] of Object.entries({ autocomplete: "off", autocapitalize: "off", spellcheck: "false" })) name.setAttribute(k, v);
     name.addEventListener("change", () => {
       const taken = items(store.scene).some((p) => p.id !== id && p.name === name.value);
-      const problem = taken ? `There is already a parameter ${name.value}.` : parameterNameProblem(name.value);
+      const problem = taken ? `There is already a slider ${name.value}.` : parameterNameProblem(name.value);
       name.setAttribute("aria-invalid", String(problem !== null));
       report(problem);
       if (problem === null) edit({ name: name.value });
@@ -187,13 +189,13 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
   function updateRow(row: Row, item: ParameterItem, n: number): void {
     const active = doc.activeElement;
     if (active !== row.name && row.name.getAttribute("aria-invalid") !== "true") row.name.value = item.name;
-    row.name.setAttribute("aria-label", `Name of parameter ${n}`);
+    row.name.setAttribute("aria-label", `Name of slider ${n}`);
     // The range goes first: a slider clamps its value to the range it has.
     row.slider.min = String(item.min);
     row.slider.max = String(item.max);
     row.slider.step = String(item.step);
     if (Number(row.slider.value) !== item.value) row.slider.value = String(item.value);
-    row.slider.setAttribute("aria-label", `Value of parameter ${item.name}`);
+    row.slider.setAttribute("aria-label", `Value of slider ${item.name}`);
     const span = item.max - item.min;
     row.value.textContent = formatRangeValue(item.value, span / 10);
     for (const [input, v, label] of [

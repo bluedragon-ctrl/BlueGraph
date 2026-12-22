@@ -34,6 +34,12 @@ describe("parameter list", () => {
     expect(container.querySelector(".pm-value")!.textContent).toBe("3.5");
   });
 
+  it("calls parameters sliders in all its texts", () => {
+    const texts = [...container.querySelectorAll("*")].map((e) => `${e.getAttribute("aria-label") ?? ""} ${e.textContent}`).join(" ");
+    expect(texts).toContain("+ Add slider");
+    expect(texts).not.toMatch(/parameter/i);
+  });
+
   it("adds parameters with the next letter and removes them", () => {
     container.querySelector<HTMLButtonElement>(".pm-add")!.click();
     expect(params().map((p) => p.name)).toEqual(["a", "b"]);
@@ -48,6 +54,7 @@ describe("parameter list", () => {
     names[1]!.dispatchEvent(new Event("change"));
     expect(params()[1]!.name).toBe("b");
     expect(names[1]!.getAttribute("aria-invalid")).toBe("true");
+    expect(container.querySelectorAll(".pm-error")[1]!.textContent).toBe("There is already a slider a.");
     names[1]!.value = "x";
     names[1]!.dispatchEvent(new Event("change"));
     expect(params()[1]!.name).toBe("b");
