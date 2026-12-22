@@ -106,6 +106,49 @@ describe("mountKeypad", () => {
     expect(document.activeElement).toBe(second);
   });
 
+  /** Lays out a field and the keypad as a phone would: happy-dom has no layout. */
+  function place(node: HTMLElement, top: number, height: number): void {
+    node.getBoundingClientRect = () => new DOMRect(0, top, 100, height);
+  }
+
+  it("scrolls a field out from under the keypad", () => {
+    const input = field();
+    place(container, 365, 299);
+    place(input, 554, 34);
+    place(pad(), 506, 146);
+    input.focus();
+    expect(container.scrollTop).toBe(554 + 34 + 8 - 506);
+  });
+
+  it("leaves the panel alone when the field is in sight", () => {
+    const input = field();
+    place(container, 365, 299);
+    place(input, 400, 34);
+    place(pad(), 506, 146);
+    input.focus();
+    expect(container.scrollTop).toBe(0);
+  });
+
+  it("opens and closes the other rows without taking the focus, and keeps the field in sight", () => {
+    const input = field();
+    place(container, 365, 299);
+    place(input, 554, 34);
+    place(pad(), 610, 42);
+    input.focus();
+    expect(container.scrollTop).toBe(0);
+    const more = button("⋯");
+    expect(more.getAttribute("aria-expanded")).toBe("false");
+    place(pad(), 506, 146);
+    more.click();
+    expect(pad().classList.contains("is-expanded")).toBe(true);
+    expect(more.getAttribute("aria-expanded")).toBe("true");
+    expect(container.scrollTop).toBe(90);
+    expect(document.activeElement).toBe(input);
+    expect(typed).toEqual([]);
+    more.click();
+    expect(pad().classList.contains("is-expanded")).toBe(false);
+  });
+
   it("has a key for every symbol it promises", () => {
     for (const label of ["(", ")", "|", "^", "π", "e", "√", "ln", "log"]) expect(button(label)).toBeDefined();
   });

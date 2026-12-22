@@ -3,6 +3,9 @@
  * find on some keyboards (`|`, `^`, `<`), the constants pi and e, and the
  * common functions. It shows while an expression field has the focus and types
  * into that field; its buttons never take the focus themselves.
+ *
+ * On phones only the first row shows, with a "⋯" key for the rest (styles.css),
+ * and the field is scrolled clear of the keypad, which lies over the panel.
  */
 import { el } from "./item-list.js";
 
@@ -20,7 +23,7 @@ export interface KeypadKey {
 const sym = (label: string, title: string, text = label): KeypadKey => ({ label, text, title });
 const fn = (name: string, title: string, label = name): KeypadKey => ({ label, text: name, title, fn: true });
 
-/** The keys, in rows. */
+/** The keys, in rows. The first row is all that phones show at first: what is hard to find on their keyboards. */
 export const KEYPAD_ROWS: readonly (readonly KeypadKey[])[] = [
   [
     sym("(", "Opening parenthesis"),
@@ -28,9 +31,9 @@ export const KEYPAD_ROWS: readonly (readonly KeypadKey[])[] = [
     sym("|", "Absolute value bar, as in |x|"),
     sym("^", "Power, as in x^3"),
     sym("x²", "Squared", "^2"),
-    sym("×", "Times", "*"),
     sym("÷", "Divided by", "/"),
-    sym(",", "Comma, between arguments as in log(x, 2)"),
+    fn("sqrt", "Square root", "√"),
+    sym("π", "Pi"),
   ],
   [
     sym("=", "Equals"),
@@ -38,13 +41,16 @@ export const KEYPAD_ROWS: readonly (readonly KeypadKey[])[] = [
     sym(">", "Greater than"),
     sym("≤", "Less than or equal to"),
     sym("≥", "Greater than or equal to"),
-    sym("π", "Pi"),
+    sym("×", "Times", "*"),
+    sym(",", "Comma, between arguments as in log(x, 2)"),
     sym("e", "Euler's number e"),
-    fn("sqrt", "Square root", "√"),
   ],
   [fn("sin", "Sine"), fn("cos", "Cosine"), fn("tan", "Tangent"), fn("cot", "Cotangent"), fn("ln", "Natural logarithm"), fn("log", "Logarithm, base 10 (log(x, b) for base b)")],
   [fn("arcsin", "Arcsine"), fn("arccos", "Arccosine"), fn("arctan", "Arctangent"), fn("cbrt", "Cube root", "∛"), fn("exp", "Exponential, e to the power"), fn("abs", "Absolute value")],
 ];
+
+/** Space kept between the field and the keypad, in CSS pixels. */
+const GAP = 8;
 
 /** The fields the keypad types into. */
 const FIELD = "input.fn-expr:not(.an-text)";
@@ -104,7 +110,32 @@ export function mountKeypad(container: HTMLElement): () => void {
     }
     pad.append(line);
   }
+  // Shows the other rows; only visible where the keypad is short (phones).
+  const more = el(doc, "button", "keypad-key keypad-more");
+  more.type = "button";
+  more.textContent = "⋯";
+  more.title = "More symbols and functions";
+  more.setAttribute("aria-label", more.title);
+  more.setAttribute("aria-expanded", "false");
+  more.tabIndex = -1;
+  more.addEventListener("mousedown", (e) => e.preventDefault());
+  more.addEventListener("click", () => {
+    const expanded = pad.classList.toggle("is-expanded");
+    more.setAttribute("aria-expanded", String(expanded));
+    reveal();
+  });
+  pad.firstElementChild!.append(more);
   container.append(pad);
+
+  /** Scrolls the container when the keypad covers the field, or the field is above the top edge. */
+  function reveal(): void {
+    if (!field || pad.hidden) return;
+    const box = field.getBoundingClientRect();
+    const covered = box.bottom + GAP - pad.getBoundingClientRect().top;
+    const above = container.getBoundingClientRect().top + GAP - box.top;
+    if (covered > 0) container.scrollTop += covered;
+    else if (above > 0) container.scrollTop -= above;
+  }
 
   function hide(): void {
     field = null;
@@ -116,6 +147,7 @@ export function mountKeypad(container: HTMLElement): () => void {
     if (target instanceof HTMLInputElement && target.matches(FIELD)) {
       field = target;
       pad.hidden = false;
+      reveal();
     } else if (!pad.contains(target as Node)) {
       hide();
     }
@@ -128,8 +160,12 @@ export function mountKeypad(container: HTMLElement): () => void {
   };
   container.addEventListener("focusin", onFocusIn);
   container.addEventListener("focusout", onFocusOut);
+  // The phone's own keyboard opens after the focus and makes the panel smaller.
+  const resize = new ResizeObserver(reveal);
+  resize.observe(container);
 
   return () => {
+    resize.disconnect();
     container.removeEventListener("focusin", onFocusIn);
     container.removeEventListener("focusout", onFocusOut);
     pad.remove();
