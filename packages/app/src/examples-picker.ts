@@ -3,6 +3,7 @@
  * grouped by topic. Choosing one replaces the graph and shows what to try.
  */
 import { EXAMPLES, exampleToScene } from "./examples.js";
+import { openRowOf } from "./open-row.js";
 import type { SceneStore, Step } from "./store.js";
 
 export interface ExamplesPickerOptions {
@@ -60,6 +61,7 @@ export function mountExamplesPicker(container: HTMLElement, store: SceneStore, o
       if (store.scene.dimension === "2d") options.onLoadFlat();
     });
     loading = false;
+    openRowOf(store).open(null);
     noteDimension = store.scene.dimension;
     note.textContent = `${example.title}. ${example.note}`;
     note.hidden = false;

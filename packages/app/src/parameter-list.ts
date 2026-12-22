@@ -6,12 +6,15 @@
  * and tangents may use the names (`a*x^2 + b`), so a slider redraws a whole
  * family of graphs.
  *
- * The slider's range (from … to …) is under each row. A row only edits the
+ * The slider's range (from … to …) shows under the open row (open-row.ts),
+ * which the "⌄" button opens: moving a slider opens nothing, so the panel stays
+ * still under the pointer. A row only edits the
  * scene through the store and shows the store's scene.
  */
 import { addItem, newParameter, nextParameterName, parameterNameProblem, removeItem, updateItem, type ItemPatch, type ParameterItem, type Scene } from "@bluegraph/core";
 import { blurOnEnter, el } from "./item-list.js";
 import { advanceParameter, type SweepState } from "./parameter-animation.js";
+import { openRowOf } from "./open-row.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
 
@@ -22,6 +25,8 @@ interface Row {
   readonly value: HTMLOutputElement;
   readonly play: HTMLButtonElement;
   readonly remove: HTMLButtonElement;
+  readonly toggle: HTMLButtonElement;
+  readonly range: HTMLElement;
   readonly min: HTMLInputElement;
   readonly max: HTMLInputElement;
 }
@@ -48,11 +53,14 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
     if (nextParameterName(store.scene) === null) return;
     const item = newParameter(store.scene);
     store.set(addItem(store.scene, item));
+    openRow.open(item.id);
+    rows.get(item.id)?.li.scrollIntoView?.({ block: "nearest" });
     rows.get(item.id)?.slider.focus();
   });
   section.append(list, add);
   container.append(section);
 
+  const openRow = openRowOf(store);
   const rows = new Map<string, Row>();
   /** The parameters being played. */
   const playing = new Map<string, SweepState>();
@@ -155,6 +163,11 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
       (next ? rows.get(next.id)?.remove : add)?.focus();
     });
 
+    const toggle = el(doc, "button", "pm-toggle");
+    toggle.type = "button";
+    toggle.title = "Range";
+    toggle.addEventListener("click", () => openRow.openAt(li, openRow.id === id ? null : id));
+
     const rangeInput = (end: "min" | "max") => {
       const input = el(doc, "input", "range-input pm-range-input");
       input.type = "text";
@@ -175,6 +188,8 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
     const min = rangeInput("min");
     const max = rangeInput("max");
     const range = el(doc, "div", "pm-range");
+    range.id = `row-fields-${id}`;
+    toggle.setAttribute("aria-controls", range.id);
     const from = el(doc, "span", "range-dash");
     from.textContent = "slider from";
     const to = el(doc, "span", "range-dash");
@@ -185,11 +200,19 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
     equals.textContent = "=";
     equals.setAttribute("aria-hidden", "true");
     const top = el(doc, "div", "pm-top");
-    top.append(name, equals, slider, value, play, remove);
+    top.append(name, equals, slider, value, play, toggle, remove);
     const main = el(doc, "div", "pm-main");
     main.append(top, range, error);
     li.append(main);
-    return { li, name, slider, value, play, remove, min, max };
+    return { li, name, slider, value, play, remove, toggle, range, min, max };
+  }
+
+  function showOpen(row: Row, id: string): void {
+    const open = openRow.id === id;
+    row.li.classList.toggle("is-open", open);
+    row.toggle.setAttribute("aria-expanded", String(open));
+    if (!open && row.range.contains(doc.activeElement)) row.toggle.focus();
+    row.range.hidden = !open;
   }
 
   function updateRow(row: Row, item: ParameterItem, n: number): void {
@@ -211,7 +234,9 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
       if (active !== input && input.getAttribute("aria-invalid") !== "true") input.value = formatRangeValue(v, span);
       input.setAttribute("aria-label", `Slider ${label} for ${item.name}`);
     }
+    row.toggle.setAttribute("aria-label", `Range of slider ${item.name}`);
     showPlaying(row, playing.has(item.id));
+    showOpen(row, item.id);
   }
 
   function render(scene: Scene): void {
@@ -243,8 +268,10 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
     if (origin === "undo" || origin === "redo") playing.clear();
     render(scene);
   });
+  const unsubscribeOpen = openRow.subscribe(() => rows.forEach(showOpen));
   return () => {
     unsubscribe();
+    unsubscribeOpen();
     if (frame !== 0) win.cancelAnimationFrame(frame);
     section.remove();
   };

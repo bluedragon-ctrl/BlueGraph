@@ -42,8 +42,9 @@ import {
 } from "@bluegraph/core";
 import { setValue } from "./annotation-lists.js";
 import { fillErrorLine, firstError } from "./error-line.js";
-import { el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
+import { el, errorLine, expressionInput, fieldGroup, mountItemList, prefixedField } from "./item-list.js";
 import { field, numberInput, show } from "./solid-list.js";
+import { conicSummary, cutSummary, sliceSummary } from "./summaries.js";
 import type { SceneStore } from "./store.js";
 
 /** What a section's errors depend on: the item, the parameter names and the items it could be of. */
@@ -170,6 +171,7 @@ export function mountCutList(container: HTMLElement, store: SceneStore): () => v
     rowClass: "fn an sc",
     add: { group: "Sections", label: "Cut through a solid", example: "x + y + z = 1" },
     noun: "cut",
+    fold: { title: "Cut", summary: cutSummary },
     items: (scene) => scene.items.filter((i: Item): i is CutSection => i.kind === "section" && i.shape === "cut"),
     create: (scene) => newSection(scene, { shape: "cut" }) as CutSection,
     build: (doc, id, edit) => body(doc, id, edit),
@@ -203,7 +205,7 @@ export function mountCutList(container: HTMLElement, store: SceneStore): () => v
     const error = errorLine(doc, `sc-error-${id}`);
     const of = targetSelect(doc, edit);
     const mode = el(doc, "select", "so-shape");
-    for (const [value, text] of [["equation", "plane by equation"], ["points", "plane through 3 points"]] as const) {
+    for (const [value, text] of [["equation", "by equation"], ["points", "through 3 points"]] as const) {
       const option = el(doc, "option", "");
       option.value = value;
       option.textContent = text;
@@ -211,7 +213,7 @@ export function mountCutList(container: HTMLElement, store: SceneStore): () => v
     }
     const equation = expressionInput(doc, "e.g. x + y + z = 3", (v) => edit({ equation: v }));
     equation.setAttribute("aria-describedby", error.id);
-    const equationBox = prefixedField(doc, "plane:", equation);
+    const equationBox = prefixedField(doc, "", equation);
     const pointsBox = el(doc, "div", "sc-points");
     const points = [0, 1, 2].map((i) => {
       const row = el(doc, "div", "an-at so-place");
@@ -246,14 +248,13 @@ export function mountCutList(container: HTMLElement, store: SceneStore): () => v
         edit({ equation: plane?.ok ? planeEquation(plane.value) : "z = 0" });
       }
     });
-    const info = el(doc, "span", "rv-volume");
+    const info = el(doc, "p", "rv-volume");
     info.setAttribute("aria-live", "polite");
-    const top = el(doc, "div", "an-at so-place");
-    top.append(of, mode, info);
     const main = el(doc, "div", "fn-main an-main");
-    main.append(top, equationBox, pointsBox, error);
+    main.append(fieldGroup(doc, "Solid", of), fieldGroup(doc, "Plane", mode, equationBox, pointsBox));
     const state = {
       main,
+      notes: [info, error],
       focus: of as HTMLElement,
       of,
       mode,
@@ -283,6 +284,7 @@ export function mountSliceList(container: HTMLElement, store: SceneStore): () =>
     rowClass: "fn an sl",
     add: { group: "Sections", label: "Slice of a surface", example: "z = 0, 1, 2" },
     noun: "slice",
+    fold: { title: "Slice", summary: sliceSummary },
     items: (scene) => scene.items.filter((i: Item): i is SliceSection => i.kind === "section" && i.shape === "slice"),
     create: (scene) => newSection(scene, { shape: "slice" }) as SliceSection,
     build: (doc, id, edit) => body(doc, id, edit),
@@ -312,14 +314,12 @@ export function mountSliceList(container: HTMLElement, store: SceneStore): () =>
     axis.addEventListener("change", () => edit({ axis: axis.value as SliceAxis }));
     const at = expressionInput(doc, "e.g. -2, 0, 2", (v) => edit({ at: v }));
     at.setAttribute("aria-describedby", error.id);
-    const plane = checkbox(doc, "sl-plane", "planes", (checked) => edit({ plane: checked }));
-    const top = el(doc, "div", "an-at so-place");
-    top.append(of, plane.box);
+    const plane = checkbox(doc, "sl-plane", "show planes", (checked) => edit({ plane: checked }));
     const where = el(doc, "div", "an-at");
     where.append(axis, prefixedField(doc, "", at));
     const main = el(doc, "div", "fn-main an-main");
-    main.append(top, where, error);
-    return { main, focus: of as HTMLElement, of, axis, at, plane: plane.input, error, fields: { of, at } as Record<string, HTMLElement>, checked: null as string | null };
+    main.append(fieldGroup(doc, "Surface", of), fieldGroup(doc, "Planes", where, plane.box));
+    return { main, notes: [error], focus: of as HTMLElement, of, axis, at, plane: plane.input, error, fields: { of, at } as Record<string, HTMLElement>, checked: null as string | null };
   }
 }
 
@@ -335,6 +335,7 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
     rowClass: "fn an cs",
     add: { group: "Sections", label: "Conic section", example: "ellipse, parabola" },
     noun: "conic section",
+    fold: { title: "Conic section", summary: conicSummary },
     items: (scene) => scene.items.filter((i: Item): i is ConicSection => i.kind === "section" && i.shape === "conic"),
     create: (scene) => newSection(scene, { shape: "conic", curve: "ellipse" }) as ConicSection,
     build: (doc, id, edit) => body(doc, id, edit),
@@ -379,7 +380,7 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
       const item = state.current;
       if (item && curve.value !== "") edit({ tilt: conicTilt(item, curve.value as ConicCurve) });
     });
-    const type = el(doc, "span", "rv-volume");
+    const type = el(doc, "p", "rv-volume");
     type.setAttribute("aria-live", "polite");
     const numbers = {} as Record<"tilt" | "distance" | "height" | "radius" | "x" | "y" | "z", HTMLInputElement>;
     const number = (key: keyof typeof numbers, check: (v: number) => string | null) => {
@@ -398,19 +399,16 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
       numbers[key] = input;
       return prefixedField(doc, key === "tilt" ? "tilt °" : key, input);
     };
-    const plane = el(doc, "div", "cs-numbers");
-    plane.append(expression("tilt"), expression("distance"));
-    const cone = el(doc, "div", "an-at so-place");
-    const apex = el(doc, "span", "range-dash");
-    apex.textContent = "apex";
-    cone.append(number("height", positive), number("radius", positive), apex, number("x", () => null), number("y", () => null), number("z", () => null));
-    const planeBox = checkbox(doc, "cs-plane", "plane", (checked) => edit({ plane: checked }));
+    const planeBox = checkbox(doc, "cs-plane", "show plane", (checked) => edit({ plane: checked }));
     const insetBox = checkbox(doc, "cs-inset", "2D curve", (checked) => edit({ inset: checked }));
-    const top = el(doc, "div", "an-at so-place");
-    top.append(curve, type, planeBox.box, insetBox.box);
     const main = el(doc, "div", "fn-main an-main");
-    main.append(top, plane, cone, error);
+    main.append(
+      fieldGroup(doc, "Curve", curve, insetBox.box),
+      fieldGroup(doc, "Plane", expression("tilt"), expression("distance"), planeBox.box),
+      fieldGroup(doc, "Cone", number("height", positive), number("radius", positive)),
+      fieldGroup(doc, "Apex", number("x", () => null), number("y", () => null), number("z", () => null)),
+    );
     const fields = { tilt: numbers.tilt, distance: numbers.distance } as Record<string, HTMLElement>;
-    return Object.assign(state, { main, focus: curve as HTMLElement, curve, type, numbers, plane: planeBox.input, inset: insetBox.input, error, fields, checked: null as string | null });
+    return Object.assign(state, { main, notes: [type, error], focus: curve as HTMLElement, curve, type, numbers, plane: planeBox.input, inset: insetBox.input, error, fields, checked: null as string | null });
   }
 }

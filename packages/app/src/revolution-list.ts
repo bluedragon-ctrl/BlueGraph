@@ -7,7 +7,8 @@
 import { formatValue, newRevolution, revolutionVolume, sceneParams, type CleanStyle, type Item, type RevolutionAxis, type RevolutionItem } from "@bluegraph/core";
 import { checkRow, setValue } from "./annotation-lists.js";
 import { cleanStyleField } from "./clean-style.js";
-import { el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
+import { el, errorLine, expressionInput, fieldGroup, mountItemList, prefixedField } from "./item-list.js";
+import { revolutionSummary } from "./summaries.js";
 import type { SceneStore } from "./store.js";
 
 /** The volume as the row shows it, or a dash when the solid cannot be made. */
@@ -24,6 +25,7 @@ export function mountRevolutionList(container: HTMLElement, store: SceneStore): 
     rowClass: "fn an rv",
     add: { group: "Objects", label: "Solid of revolution", example: "y = √x turned" },
     noun: "solid of revolution",
+    fold: { title: "Solid of revolution", summary: revolutionSummary },
     items: (scene) => scene.items.filter((i: Item): i is RevolutionItem => i.kind === "revolution"),
     create: (scene) => newRevolution(scene),
     build: (doc, id, edit) => body(doc, id, edit),
@@ -71,16 +73,14 @@ export function mountRevolutionList(container: HTMLElement, store: SceneStore): 
     curve.addEventListener("change", () => edit({ curve: curve.checked }));
     const curveBox = el(doc, "label", "so-field");
     const curveText = el(doc, "span", "range-dash");
-    curveText.textContent = "curve";
+    curveText.textContent = "show curve";
     curveBox.append(curve, curveText);
-    const volume = el(doc, "span", "rv-volume");
+    const volume = el(doc, "p", "rv-volume");
     volume.setAttribute("aria-live", "polite");
-    const options = el(doc, "div", "an-at so-place");
-    options.append(axis, curveBox, volume);
 
     const main = el(doc, "div", "fn-main an-main");
     const style = cleanStyleField(doc, (clean) => edit({ clean }));
-    main.append(prefixedField(doc, "y =", expr), range, options, style.box, error);
-    return { main, focus: expr, style, expr, from, to, axis, curve, volume, error, fields: { expr, from, to } as Record<string, HTMLInputElement>, checked: null as string | null, volumeKey: null as string | null };
+    main.append(fieldGroup(doc, "Curve", prefixedField(doc, "y =", expr), range), fieldGroup(doc, "Turned", axis, curveBox), style.box);
+    return { main, notes: [volume, error], focus: expr, style, expr, from, to, axis, curve, volume, error, fields: { expr, from, to } as Record<string, HTMLInputElement>, checked: null as string | null, volumeKey: null as string | null };
   }
 }

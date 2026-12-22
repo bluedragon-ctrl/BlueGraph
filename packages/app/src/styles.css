@@ -192,9 +192,9 @@ select {
 .fn {
   --fn-color: var(--accent);
   display: grid;
-  grid-template-columns: auto auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: start;
-  gap: 6px;
+  gap: 0 4px;
   padding: 6px;
   background: var(--paper);
   border: 1px solid var(--line);
@@ -210,18 +210,185 @@ select {
   opacity: 0.55;
 }
 
+/* The dot of the item's colour: full when the item shows, a ring when it is hidden. */
 .fn-visible {
-  width: 20px;
-  height: 20px;
-  margin: 8px 2px 0 4px;
-  accent-color: var(--fn-color);
+  appearance: none;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 32px;
+  margin: 0;
+  border-radius: 6px;
   cursor: pointer;
+}
+
+.fn-visible::before {
+  content: "";
+  width: 18px;
+  height: 18px;
+  border: 2px solid var(--fn-color);
+  border-radius: 50%;
+  forced-color-adjust: none;
+}
+
+.fn-visible:checked::before {
+  background: var(--fn-color);
+}
+
+.fn-visible:hover::before {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--fn-color) 25%, transparent);
+}
+
+/* The remove button stays last in the DOM (after the fields), but on the first line. */
+.fn > .fn-visible {
+  grid-area: 1 / 1;
+}
+
+.fn > .fn-color {
+  grid-area: 1 / 3;
+}
+
+.fn > .fn-remove {
+  grid-area: 1 / 4;
+}
+
+.fn:not(.folds) > .fn-main {
+  grid-area: 1 / 2;
+}
+
+.fn:not(.is-open) .open-only,
+.fn-color[hidden],
+.fn-main[hidden] {
+  display: none;
+}
+
+/* --- folding rows: a title and a summary, the fields only in the open row --- */
+
+.row-toggle {
+  grid-area: 1 / 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  min-height: 32px;
+  padding: 6px 0 6px 2px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.row-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row-title {
+  font-weight: 600;
+}
+
+.fn.is-open .row-title {
+  font-size: 14px;
+}
+
+.row-title::after {
+  content: ": ";
+}
+
+.fn.is-open .row-title::after {
+  content: none;
+}
+
+.fn.is-open .row-summary {
+  display: none;
+}
+
+.fn.is-hidden .row-text {
+  opacity: 0.55;
+}
+
+.row-toggle:hover .row-title,
+.pm-toggle:hover {
+  color: var(--accent);
+}
+
+.row-toggle::after,
+.pm-toggle::after {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 4px 2px 0;
+  border: solid var(--muted);
+  border-width: 0 2px 2px 0;
+  rotate: 45deg;
+}
+
+.row-toggle[aria-expanded="true"]::after,
+.pm-toggle[aria-expanded="true"]::after {
+  margin-top: 8px;
+  rotate: 225deg;
+}
+
+/* The fields use the whole width of the row, below the title. */
+.fn.folds > .fn-main {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+/* Errors and results: under the summary, and under the fields of an open row. */
+.fn.folds > :is(.fn-error, .range-error, .rv-volume) {
+  grid-column: 2 / -1;
+}
+
+.fn.folds > .range-error {
+  padding: 2px 2px 4px;
+}
+
+.fn.is-open > :is(.fn-error, .range-error, .rv-volume) {
+  grid-column: 1 / -1;
+  margin-top: 6px;
+}
+
+/* A group of fields with its name on the left. */
+.row-group {
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr);
+  gap: 4px;
+}
+
+.row-group + .row-group {
+  padding-top: 6px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
+}
+
+.row-group-label {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 32px;
+}
+
+.row-group-fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.row-group-fields > :is(.fn-field, .an-at, .sc-points) {
+  flex: 1 1 100%;
+  min-width: 0;
 }
 
 .fn-color {
   width: 32px;
   height: 32px;
-  margin-top: 2px;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 6px;
@@ -271,7 +438,11 @@ select {
   border-color: var(--error);
 }
 
-/* Keep the checkbox, colour and × level with the expression, below the name. */
+/* The dot, colour and × are level with the expression (36px high), below the name. */
+.fn:not(.folds) > :is(.fn-visible, .fn-color, .fn-remove) {
+  margin-top: 2px;
+}
+
 .fn:has(> .fn-main > .fn-name) > :is(.fn-visible, .fn-color, .fn-remove) {
   translate: 0 22px;
 }
@@ -329,7 +500,7 @@ select {
     padding-inline: 8px;
   }
   .fn {
-    gap: 4px;
+    column-gap: 2px;
   }
 }
 
@@ -386,9 +557,8 @@ select {
 }
 
 .fn-remove {
-  width: 32px;
+  width: 28px;
   height: 32px;
-  margin-top: 2px;
   border: 0;
   border-radius: 6px;
   background: none;
@@ -429,6 +599,11 @@ select {
 }
 
 /* --- the "+ Add" menu --- */
+
+/* The gap between the lists is the panel's. */
+.item-list > ul {
+  margin-bottom: 0;
+}
 
 /* A list without items takes no room (its button is in the menu). */
 .item-list.is-empty {
@@ -500,10 +675,6 @@ select {
   gap: 6px;
 }
 
-.rg-main > .fn-error {
-  margin: 0;
-}
-
 .rg-shape,
 .rg-style {
   align-self: flex-start;
@@ -519,10 +690,10 @@ select {
   display: none;
 }
 
-/* "x from" and "to" on a line each: side by side they are wider than the row. */
+/* On one line: x from … to … */
 .rg-range {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 6px;
 }
@@ -539,10 +710,11 @@ select {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px 12px;
+  gap: 6px 10px;
 }
 
 .rg-tone-label {
+  flex: 1 1 140px;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -551,7 +723,9 @@ select {
 }
 
 .rg-tone {
-  width: 90px;
+  flex: 1;
+  width: 60px;
+  min-width: 0;
   accent-color: var(--fn-color);
 }
 
@@ -874,7 +1048,7 @@ select {
 .pm-top {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
 }
 
 .pm-name {
@@ -921,6 +1095,31 @@ select {
   color: #fff;
 }
 
+.pm-toggle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.pm-toggle::after {
+  margin: -4px 0 0;
+}
+
+.pm-toggle[aria-expanded="true"]::after {
+  margin-top: 4px;
+}
+
+.pm-range[hidden] {
+  display: none;
+}
+
 .pm-range {
   display: flex;
   align-items: center;
@@ -949,10 +1148,6 @@ select {
   display: flex;
   flex-direction: column;
   gap: 6px;
-}
-
-.an-main > .fn-error {
-  margin: 0;
 }
 
 .an-text {
@@ -1073,7 +1268,10 @@ select {
 }
 
 .rv-volume {
-  margin-left: auto;
+  margin: 0;
+  padding: 0 2px 4px;
+  font-size: 13px;
+  line-height: 18px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -1247,9 +1445,6 @@ select {
   font: inherit;
 }
 
-/* A conic's tilt and distance: expression fields, one to a row. */
-.cs-numbers {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+.rv-volume:empty {
+  display: none;
 }

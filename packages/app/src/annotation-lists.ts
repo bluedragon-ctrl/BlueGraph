@@ -8,7 +8,8 @@
 import { newLabel, newPoint, newTangent, type Item, type ItemPatch, type LabelItem, type PointItem, type Scene, type TangentItem } from "@bluegraph/core";
 import { fillErrorLine, firstError } from "./error-line.js";
 import { fillGraphPicker, graphPicker, graphsKey } from "./graph-picker.js";
-import { blurOnEnter, el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
+import { blurOnEnter, el, errorLine, expressionInput, mountItemList, NOT_A_NUMBER, prefixedField } from "./item-list.js";
+import { labelSummary, pointSummary, tangentSummary } from "./summaries.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
 
@@ -46,6 +47,7 @@ export function mountPointList(container: HTMLElement, store: SceneStore): () =>
     rowClass: "fn an",
     add: { group: "Annotations", label: "Point", example: "(2, 4)" },
     noun: "point",
+    fold: { title: "Point", summary: pointSummary },
     items: (scene) => scene.items.filter((i: Item): i is PointItem => i.kind === "point"),
     create: (scene) => newPoint(scene),
     build: (doc, id, edit) => pointBody(doc, id, edit),
@@ -68,8 +70,8 @@ function pointBody(doc: Document, id: string, edit: (patch: { x?: string; y?: st
   const error = errorLine(doc, `an-error-${id}`);
   for (const i of [x, y]) i.setAttribute("aria-describedby", error.id);
   const main = el(doc, "div", "fn-main an-main");
-  main.append(prefixedField(doc, "x =", x), prefixedField(doc, "y =", y), label, error);
-  return { main, focus: x, x, y, label, error, fields: { x, y } as Record<string, HTMLInputElement>, checked: null as string | null };
+  main.append(prefixedField(doc, "x =", x), prefixedField(doc, "y =", y), label);
+  return { main, notes: [error], focus: x, x, y, label, error, fields: { x, y } as Record<string, HTMLInputElement>, checked: null as string | null };
 }
 
 export function mountTangentList(container: HTMLElement, store: SceneStore): () => void {
@@ -80,6 +82,7 @@ export function mountTangentList(container: HTMLElement, store: SceneStore): () 
     rowClass: "fn an",
     add: { group: "Annotations", label: "Tangent", example: "touches a curve at x = 1" },
     noun: "tangent",
+    fold: { title: "Tangent", summary: tangentSummary },
     items: (scene) => scene.items.filter((i: Item): i is TangentItem => i.kind === "tangent"),
     create: (scene) => newTangent(scene),
     build: (doc, id, edit) => tangentBody(doc, id, edit, store),
@@ -110,8 +113,8 @@ function tangentBody(doc: Document, id: string, edit: (patch: ItemPatch) => void
   const error = errorLine(doc, `an-error-${id}`);
   for (const i of [graph.select, graph.input, at]) i.setAttribute("aria-describedby", error.id);
   const main = el(doc, "div", "fn-main an-main");
-  main.append(graph.box, prefixedField(doc, "at x =", at), error);
-  return { main, focus: graph.select as HTMLElement, graph, at, error, fields: { f: graph.input, fId: graph.select, at } as Record<string, HTMLElement>, checked: null as string | null };
+  main.append(graph.box, prefixedField(doc, "at x =", at));
+  return { main, notes: [error], focus: graph.select as HTMLElement, graph, at, error, fields: { f: graph.input, fId: graph.select, at } as Record<string, HTMLElement>, checked: null as string | null };
 }
 
 export function mountLabelList(container: HTMLElement, store: SceneStore): () => void {
@@ -122,6 +125,7 @@ export function mountLabelList(container: HTMLElement, store: SceneStore): () =>
     rowClass: "fn an",
     add: { group: "Annotations", label: "Label", example: "handwritten text" },
     noun: "label",
+    fold: { title: "Label", summary: labelSummary },
     items: (scene) => scene.items.filter((i: Item): i is LabelItem => i.kind === "label"),
     create: (scene) => newLabel(scene, { text: "Label" }),
     build: (doc, id, edit) => labelBody(doc, edit),
@@ -152,6 +156,7 @@ function labelBody(d: Document, edit: (patch: { text?: string; x?: number; y?: n
     input.addEventListener("change", () => {
       const n = parseRangeValue(input.value);
       input.setAttribute("aria-invalid", String(n === null));
+      input.title = n === null ? NOT_A_NUMBER : "";
       if (n !== null) edit({ [key]: n });
     });
     blurOnEnter(input);

@@ -2,7 +2,8 @@
  * The function list (y = f(x), 2D) and the surface list (z = f(x, y), 3D):
  * one row per item with show/hide, colour, the expression and a remove
  * button. Rows show expression errors inline, with
- * the faulty part of the text marked. A function also shows its name (its id),
+ * the faulty part of the text marked. The expression always shows; an open row
+ * adds the colour and a surface's style. A function also shows its name (its id),
  * the name shadings and tangents list it under; the student may change it.
  * The list itself comes from item-list.ts.
  */
@@ -10,6 +11,7 @@ import { itemIdProblem, newFunction, newSurface, renameItem, type FunctionItem, 
 import { cleanStyleField } from "./clean-style.js";
 import { fillErrorLine, firstError, parameterKey } from "./error-line.js";
 import { el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
+import { openRowOf } from "./open-row.js";
 import type { SceneStore } from "./store.js";
 
 export interface FunctionListOptions {
@@ -51,6 +53,7 @@ function mountExpressionList<T extends FunctionItem | SurfaceItem>(container: HT
       main.append(prefixedField(doc, config.prefix, expr), error);
       // Only surfaces have styles; a function is just a line.
       const style = config.kind === "surface" ? cleanStyleField(doc, (clean) => edit({ clean })) : null;
+      style?.box.classList.add("open-only");
       if (style) main.append(style.box);
       // `checked`: the expression the error line was computed for.
       return { main, focus: expr, expr, name, error, style, checked: null as string | null };
@@ -138,7 +141,10 @@ function nameInput(d: Document, container: HTMLElement, store: SceneStore, id: s
       input.value = id;
       return;
     }
+    const openRow = openRowOf(store);
+    const open = openRow.id === id;
     store.update((s) => renameItem(s, id, next));
+    if (open) openRow.open(next);
     // The row is built again for the new id; keep the keyboard in it if the focus was lost.
     setTimeout(() => {
       if (d.activeElement === d.body || d.activeElement === null) {
