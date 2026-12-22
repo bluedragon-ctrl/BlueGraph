@@ -152,4 +152,20 @@ axes have the same scale.
 
 - [x] **16a. Pencil while interacting** – in the pencil look, dragging, zooming, turning a 3D graph and moving sliders show a cheap pencil drawing instead of the clean one, so the look does not jump between styles.
   Done as: `paintLite` / `renderLite` (`packages/sketch/src/pencil/lite.ts`) paint the `PencilDrawing` of `sketchScene` (the same seeded strokes the brush engine paints) as plain canvas paths: fainter and a little narrower than nominal (the engine lays down less graphite than a solid path), smudged tone clipped to its region, and a seeded grain tile on top. The graph canvas uses it in the pencil look (`graph.ts`); the full picture still comes from the worker once things are quiet and fades in over it without the lines moving. Measured (800×600, Node): strokes 3–23 ms + lite paint 1–7 ms, against 350–3000 ms for the brush engine; in the browser 1–15 ms per frame. Reference images `lite-*.png`.
-- [ ] **17. Polish** – handwritten labels everywhere, keyboard shortcuts, undo/redo, save/load scene JSON, SVG export, performance pass, user guide in README.
+- [ ] **17. Polish** – handwritten labels everywhere, keyboard shortcuts, save/load scene JSON, SVG export, performance pass, user guide in README.
+
+### Simpler UI
+
+From a review of the app's UI: every item shows all its fields all the time, so
+the panel is long, and some wording and controls are unclear.
+
+- [x] **18. Phone keypad** – the keypad must not cover the field being typed in.
+  Done as: on small screens the keypad shows one row (brackets, `|`, `^`, `x²`, `÷`, `√`, `π`) and a "⋯" key for the rest; `keypad.ts` scrolls the panel when the keypad covers the focused field, also after the panel is resized; `interactive-widget=resizes-content` lets the phone's own keyboard shrink the page where the browser supports it.
+- [ ] **19. Clear wording, nothing cut off** – one word per thing: "Slider" (not parameter), "+ Add", "Area between", "custom tilt", "Darkness", "Label corners", "Slice of a surface", "Cut through a solid", "Examples…"; an example for every entry of the "+ Add" menu; long expressions such as a cut's plane and the `arcsin`, `arccos` and `arctan` keys fit.
+  *Done when:* no text is cut off in the teaching graphs at 1280 px and on a phone.
+- [ ] **20. Undo and autosave** – undo/redo (buttons and shortcuts; one drag or one sweep of a slider is one step); the graph survives a reload; an "Undo" message after removing an item or loading a teaching graph. Settle how undo works with edits from the live view.
+  *Done when:* a removed item and a replaced graph come back with one click, and a reload keeps the graph.
+- [ ] **21. Folding rows** – an item is one line with a summary ("Shading: sine to x-axis, 0 ≤ x ≤ 3.142"), and only the selected one shows its fields; new items open by themselves; errors and results stay visible when folded; function rows stay as they are. One coloured dot shows or hides the item, the colour picker is in the open row. Fields grouped by meaning (a conic: plane, cone, apex), "x from … to …" on one line.
+  *Done when:* the start scene of today fits an 800 px high window without scrolling.
+- [ ] **22. One add button, one place for the look** – a single "+ Add" at the top, sliders included; a small toolbar on the graph (Reset view, Pencil / Clean, Watch it being drawn, Save PNG); Settings has paper, grid, neatness and speeds; View has only the ranges and equal scale.
+- [ ] **23. Shorter analysis, calmer start** – "Analyze graphs" folds by function and by pair with a count ("sine and hyperbola: 10 points"); the app starts with one parabola and a slider; an empty graph says "Type a function, or pick an example".

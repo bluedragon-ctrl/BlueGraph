@@ -1101,6 +1101,27 @@ select {
   background: color-mix(in srgb, var(--accent) 12%, var(--paper));
 }
 
+.keypad-more {
+  display: none;
+}
+
+/* Small screens: one row and a "more" key, so the field and the graph stay in sight. */
+@media (max-width: 719px), (max-height: 500px) {
+  .keypad-more {
+    display: block;
+  }
+  .keypad:not(.is-expanded) .keypad-row:not(:first-child) {
+    display: none;
+  }
+}
+
+/* All rows: a taller panel, so the field fits above them. */
+@media (max-width: 719px) {
+  .panel:has(.keypad.is-expanded:not([hidden])) {
+    max-height: 65dvh;
+  }
+}
+
 /* How the clean look draws a surface or solid; the pencil look ignores it. */
 .clean-style {
   display: flex;
