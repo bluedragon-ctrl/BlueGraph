@@ -56,6 +56,8 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
   const rows = new Map<string, Row>();
   /** The parameters being played. */
   const playing = new Map<string, SweepState>();
+  /** Those of them that have moved since they were started. */
+  const started = new Set<string>();
   let frame = 0;
   let last = 0;
 
@@ -73,7 +75,9 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
       }
       const next = advanceParameter({ ...state, value: item.value }, item.min, item.max, dt, options.sweepMs?.());
       playing.set(id, next);
-      store.update((s) => updateItem(s, id, { value: Number(next.value.toFixed(4)) }));
+      // One run of the animation is one step for undo.
+      store.update((s) => updateItem(s, id, { value: Number(next.value.toFixed(4)) }), { join: started.has(id) });
+      started.add(id);
     }
     if (playing.size > 0) frame = win.requestAnimationFrame(tick);
     else last = 0;
@@ -84,6 +88,7 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
       const item = items(store.scene).find((p) => p.id === id);
       if (!item) return;
       // Start upwards, unless the slider is at its right end.
+      started.delete(id);
       playing.set(id, { value: item.value, direction: item.value >= item.max ? -1 : 1 });
       if (frame === 0) frame = win.requestAnimationFrame(tick);
     } else playing.delete(id);
@@ -142,8 +147,9 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
     remove.textContent = "×";
     remove.addEventListener("click", () => {
       const index = items(store.scene).findIndex((p) => p.id === id);
+      const name = current()?.name ?? "";
       setPlaying(id, false);
-      store.update((s) => removeItem(s, id));
+      store.update((s) => removeItem(s, id), { notice: `Slider ${name} removed.` });
       const rest = items(store.scene);
       const next = rest[Math.min(index, rest.length - 1)];
       (next ? rows.get(next.id)?.remove : add)?.focus();
@@ -232,7 +238,11 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
   }
 
   render(store.scene);
-  const unsubscribe = store.subscribe((scene) => render(scene));
+  const unsubscribe = store.subscribe((scene, _previous, { origin }) => {
+    // Undo brings a value back; a playing slider would run away from it.
+    if (origin === "undo" || origin === "redo") playing.clear();
+    render(scene);
+  });
   return () => {
     unsubscribe();
     if (frame !== 0) win.cancelAnimationFrame(frame);

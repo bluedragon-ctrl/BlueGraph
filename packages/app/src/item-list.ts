@@ -88,7 +88,8 @@ export function mountItemList<T extends DrawnItem, B extends RowBody>(container:
     remove.textContent = "×";
     remove.addEventListener("click", () => {
       const index = spec.items(store.scene).findIndex((i) => i.id === id);
-      store.update((s) => removeItem(s, id));
+      const noun = spec.noun[0]!.toUpperCase() + spec.noun.slice(1);
+      store.update((s) => removeItem(s, id), { notice: `${noun} ${index + 1} removed.` });
       // Keep the keyboard focus in the list.
       const items = spec.items(store.scene);
       const next = items[Math.min(index, items.length - 1)];

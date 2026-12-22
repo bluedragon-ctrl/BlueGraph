@@ -26,15 +26,18 @@ export function mountMissingParameters(container: HTMLElement, store: SceneStore
       (token !== undefined ? texts.find((e) => e.value.slice(start, start + token.length) === token) : undefined) ??
       texts.find((e) => e.value.includes(name)) ??
       fields[0];
-    if (!(name in sceneParams(store.scene))) store.update((s) => addItem(s, newParameter(s, { name })));
-    if (fix !== undefined && token !== undefined && field instanceof HTMLInputElement && field.value.slice(start, start + token.length) === token) {
-      field.value = field.value.slice(0, start) + fix + field.value.slice(start + token.length);
-      field.dispatchEvent(new Event("input", { bubbles: true }));
-      field.focus();
-      field.setSelectionRange(start + fix.length, start + fix.length);
-      return;
-    }
-    field?.focus();
+    // The slider and the corrected text are one step for undo.
+    store.step(() => {
+      if (!(name in sceneParams(store.scene))) store.update((s) => addItem(s, newParameter(s, { name })));
+      if (fix !== undefined && token !== undefined && field instanceof HTMLInputElement && field.value.slice(start, start + token.length) === token) {
+        field.value = field.value.slice(0, start) + fix + field.value.slice(start + token.length);
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.focus();
+        field.setSelectionRange(start + fix.length, start + fix.length);
+        return;
+      }
+      field?.focus();
+    });
   };
   container.addEventListener("click", onClick);
   return () => container.removeEventListener("click", onClick);

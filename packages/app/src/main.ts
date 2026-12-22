@@ -12,6 +12,8 @@ import { mountParameterList } from "./parameter-list.js";
 import { mountGraph } from "./graph.js";
 import { example3dScene, exampleScene } from "./example.js";
 import { mountExamplesPicker } from "./examples-picker.js";
+import { browserStorage, loadSaved, startAutosave } from "./autosave.js";
+import { mountHistoryControls } from "./history-controls.js";
 import { connectLive } from "./live.js";
 import { mountKeypad } from "./keypad.js";
 import { mountMissingParameters } from "./missing-parameter.js";
@@ -22,27 +24,34 @@ import { mountRegionList } from "./region-list.js";
 import { startPencilWorker } from "./pencil-client.js";
 import { SceneStore } from "./store.js";
 import { APP_TITLE } from "./title.js";
+import { mountUndoNotice } from "./undo-notice.js";
 import { mountViewPanel } from "./view-panel.js";
 import { mountViewRanges } from "./view-ranges.js";
 import "./styles.css";
 
 document.title = APP_TITLE;
 
-const store = new SceneStore(exampleScene());
+// The graph of the last visit, or the start scene.
+const storage = browserStorage();
+const saved = loadSaved(storage);
+const store = new SceneStore(saved?.scenes[saved.dimension] ?? exampleScene());
 const panel = document.querySelector<HTMLElement>("#panel")!;
 const graphArea = document.querySelector<HTMLElement>("#graph")!;
 
 const pencil = startPencilWorker();
-const graph = mountGraph(graphArea, store, { pencil, look: pencil ? "pencil" : "clean" });
+const graph = mountGraph(graphArea, store, { pencil, look: pencil ? "pencil" : "clean", viewSize: saved?.size ?? null });
+startAutosave(store, { storage, saved, size: () => graph.size() });
+mountUndoNotice(graphArea, store);
 // Viewing choices of this browser, set in the settings menu.
 let drawSpeed: Speed = "fast";
 let parameterSpeed: Speed = "medium";
 
-// The top row: the dimension switch and the settings menu.
+// The top row: the dimension switch, undo and redo, and the settings menu.
 const top = document.createElement("div");
 top.className = "panel-top";
 panel.append(top);
-mountDimensionSwitch(top, store, { fresh: (dimension) => (dimension === "3d" ? example3dScene() : exampleScene()) });
+mountDimensionSwitch(top, store, { fresh: (dimension) => saved?.scenes[dimension] ?? (dimension === "3d" ? example3dScene() : exampleScene()) });
+mountHistoryControls(top, store);
 mountExamplesPicker(panel, store, { onLoadFlat: () => graph.fitView(store.scene.view) });
 mountParameterList(panel, store, { sweepMs: () => SWEEP_MS[parameterSpeed] });
 // "+ Add slider k" in the error lines of every list.
@@ -113,7 +122,11 @@ const settings = mountSettingsMenu(top, store, {
 mountKeypad(panel);
 
 // Optional: when served by the MCP server, follow its scene (and send edits back).
-void connectLive(store);
+void connectLive(store, { saved: saved !== null });
+// Last, when everything shows the scene: the view an undo brings back may be from before the window was resized.
+store.subscribe((_scene, _previous, { origin }) => {
+  if (origin === "undo" || origin === "redo") graph.refitView();
+});
 
 function panelGroup(dimension: "2d" | "3d"): HTMLElement {
   const group = document.createElement("div");

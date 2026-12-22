@@ -3,6 +3,7 @@ import { createScene } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mountGraph, type GraphHandle } from "./graph.js";
 import type { PencilClient } from "./pencil-client.js";
+import { setView } from "./scene-edit.js";
 import { SceneStore } from "./store.js";
 
 /** A 2D context that accepts every call and draws nothing. */
@@ -153,5 +154,25 @@ describe("graph", () => {
     move("mouse", 250, 100);
     store.set(createScene("3d"));
     expect(coords.hidden).toBe(true);
+  });
+
+  it("fits a view that undo brings back to the size the canvas has now, and a saved view to another canvas", () => {
+    const before = store.scene.view;
+    store.update((s) => setView(s, { ...before, xMin: before.xMin + 1, xMax: before.xMax + 1 }));
+    size = { width: 800, height: 300 };
+    resizeCallback();
+    store.undo();
+    graph.refitView();
+    const { view } = store.scene;
+    expect(view.xMax - view.xMin).toBeCloseTo(2 * (before.xMax - before.xMin));
+    expect(view.yMin).toBeCloseTo(before.yMin);
+    expect(store.canRedo).toBe(true);
+
+    const other = new SceneStore(setView(createScene(), { xMin: 0, xMax: 1, yMin: 0, yMax: 30 }));
+    const second = mountGraph(container, other, { viewSize: { width: 400, height: 300 } });
+    expect(other.scene.view.xMax - other.scene.view.xMin).toBeCloseTo(2);
+    expect(other.scene.view.yMax).toBeCloseTo(30);
+    expect(other.canUndo).toBe(false);
+    second.destroy();
   });
 });
