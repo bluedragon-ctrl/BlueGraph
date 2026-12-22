@@ -51,7 +51,7 @@ export interface AnalysisOptions {
 /** Samples across the x-range. */
 const SAMPLES = 2000;
 /** Most points reported of one kind per function or pair. */
-const MAX_POINTS = 40;
+export const MAX_ANALYSIS_POINTS = 40;
 
 type Fn = (x: number) => number;
 
@@ -144,7 +144,7 @@ function scan(f: Fn, x0: number, x1: number, yScale: number): { zeros: number[];
   }
 
   zeros.sort((p, q) => p - q);
-  return { zeros: dedupe(zeros, h * 1e-3).slice(0, MAX_POINTS), maxima: maxima.slice(0, MAX_POINTS), minima: minima.slice(0, MAX_POINTS) };
+  return { zeros: dedupe(zeros, h * 1e-3).slice(0, MAX_ANALYSIS_POINTS), maxima: maxima.slice(0, MAX_ANALYSIS_POINTS), minima: minima.slice(0, MAX_ANALYSIS_POINTS) };
 }
 
 /** Bisection for the root between a and b, where f(a) has the sign of `fa`. */

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { parseScene, type Scene } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { exampleScene } from "./example.js";
+import { wavesScene } from "./waves-scene.test-helper.js";
 import { mountExamplesPicker } from "./examples-picker.js";
 import { mountFunctionList } from "./function-list.js";
 import { mountHistoryControls } from "./history-controls.js";
@@ -23,7 +23,7 @@ beforeEach(() => {
   window.requestAnimationFrame = (f) => frames.push(f);
   container = document.createElement("div");
   document.body.append(container);
-  const parsed = parseScene({ ...exampleScene(), items: [...exampleScene().items, { id: "a", kind: "parameter", name: "a", value: 1, min: 0, max: 4 }] });
+  const parsed = parseScene({ ...wavesScene(), items: [...wavesScene().items, { id: "a", kind: "parameter", name: "a", value: 1, min: 0, max: 4 }] });
   if (!parsed.ok) throw new Error("bad scene");
   start = parsed.scene;
   store = new SceneStore(start);

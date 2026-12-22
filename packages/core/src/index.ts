@@ -133,7 +133,7 @@ export {
   type TangentGeometry,
   type TangentShape,
 } from "./geometry.js";
-export { analyzeScene, formatValue, type AnalysisOptions, type AnalysisPoint, type FunctionAnalysis, type Intersections, type SceneAnalysis } from "./analysis.js";
+export { analyzeScene, formatValue, MAX_ANALYSIS_POINTS, type AnalysisOptions, type AnalysisPoint, type FunctionAnalysis, type Intersections, type SceneAnalysis } from "./analysis.js";
 export { parseInequality, type InequalityBound, type InequalityResult, type ParsedInequality } from "./inequality.js";
 export {
   regionGeometry,
