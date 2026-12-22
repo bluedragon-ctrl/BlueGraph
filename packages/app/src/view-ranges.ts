@@ -1,11 +1,11 @@
 /**
  * The view range fields (x from … to …, y from … to …) and the "Equal scale"
- * and "Reset view" buttons. A field is applied when it is committed (Enter or
+ * button. A field is applied when it is committed (Enter or
  * leaving it); while the graph is dragged the fields follow the view. A value
  * that cannot be used is explained below the fields and the field goes back
  * to the current view.
  */
-import { DEFAULT_VIEW, type View } from "@bluegraph/core";
+import type { View } from "@bluegraph/core";
 import { isUsableView, setView } from "./scene-edit.js";
 import type { SceneStore } from "./store.js";
 
@@ -92,11 +92,7 @@ export function mountViewRanges(container: HTMLElement, store: SceneStore, optio
   equal.textContent = "Equal scale";
   equal.title = "Make one unit equally long on both axes";
   equal.addEventListener("click", () => options.onEqualScale(store.scene.view));
-  const reset = doc.createElement("button");
-  reset.type = "button";
-  reset.textContent = "Reset view";
-  reset.addEventListener("click", () => options.onEqualScale(DEFAULT_VIEW));
-  buttons.append(equal, reset);
+  buttons.append(equal);
 
   section.append(grid, message, buttons);
   container.append(section);

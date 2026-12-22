@@ -60,6 +60,7 @@ select {
   overflow: hidden;
   min-width: 0;
   min-height: 0;
+  container: graph / inline-size;
 }
 
 .graph-canvas {
@@ -108,7 +109,7 @@ select {
 /* The "Undo" message after something was removed or replaced. */
 .undo-notice {
   position: absolute;
-  bottom: 12px;
+  bottom: 56px; /* above the toolbar */
   left: 50%;
   translate: -50% 0;
   display: flex;
@@ -575,8 +576,7 @@ select {
 }
 
 .fn-add,
-.range-buttons button,
-.look-save {
+.range-buttons button {
   height: 36px;
   padding: 0 14px;
   border: 1px solid var(--line);
@@ -586,15 +586,13 @@ select {
 }
 
 .fn-add {
-  width: 100%;
   border-style: dashed;
   color: var(--accent);
   font-weight: 600;
 }
 
 .fn-add:hover,
-.range-buttons button:hover,
-.look-save:hover:not(:disabled) {
+.range-buttons button:hover {
   border-color: var(--accent);
 }
 
@@ -606,12 +604,41 @@ select {
 }
 
 /* A list without items takes no room (its button is in the menu). */
-.item-list.is-empty {
+.item-list.is-empty,
+.parameters.is-empty {
   display: none;
 }
 
+/* The top of the panel: "+ Add" beside "Examples…"; the open menu and the example's note wrap below them. */
+.panel-start {
+  display: flex;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  gap: 8px;
+}
+
+.add-menu:not([hidden]),
+.examples {
+  display: contents;
+}
+
+.add-menu[hidden] {
+  display: none;
+}
+
+.add-button,
+.examples-select {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.add-popup,
+.examples-note {
+  order: 1;
+  flex: 1 0 100%;
+}
+
 .add-popup {
-  margin-top: 6px;
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -650,6 +677,13 @@ select {
 .add-entry:focus {
   background: var(--panel);
   color: var(--accent);
+}
+
+.add-entry:disabled {
+  background: none;
+  color: var(--muted);
+  cursor: default;
+  opacity: 0.6;
 }
 
 .add-example {
@@ -868,12 +902,61 @@ select {
   display: none;
 }
 
-/* --- look: being drawn, save --- */
+/* --- the toolbar on the graph --- */
 
-.look {
+/* Bottom left: the names of the axes are at the top and on the right, and a conic section's 2D figure prefers the top. */
+.graph-toolbar {
+  position: absolute;
+  bottom: 10px;
+  left: 10px;
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+}
+
+.graph-tool {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  font-size: 14px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.graph-tool[hidden] {
+  display: none;
+}
+
+.graph-tool:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.graph-tool:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.graph-toolbar .look-switch {
+  font-size: 14px;
+}
+
+/* No room for the words: icons only. */
+@container graph (max-width: 639px) {
+  .graph-tool {
+    justify-content: center;
+    width: 36px;
+    padding: 0;
+  }
+  .graph-tool-text {
+    display: none;
+  }
+  .graph-toolbar .look-switch button {
+    padding: 0 10px;
+  }
 }
 
 .look-switch {
@@ -902,13 +985,7 @@ select {
   font-weight: 600;
 }
 
-.look-pencil {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.look-pencil[hidden] {
+.look-row[hidden] {
   display: none;
 }
 
@@ -920,15 +997,9 @@ select {
 
 /* --- the "Examples…" menu and what to try in the one loaded --- */
 
-.examples {
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  gap: 6px;
-}
-
-.examples-select {
-  width: 100%;
+.examples .examples-select {
+  height: 36px;
+  border-radius: var(--radius);
 }
 
 .examples-note {
@@ -999,15 +1070,6 @@ select {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-}
-
-.look-save {
-  align-self: flex-start;
-}
-
-.look-save:disabled {
-  cursor: progress;
-  opacity: 0.6;
 }
 
 :focus-visible {
@@ -1137,11 +1199,6 @@ select {
   margin: 4px 0 0;
 }
 
-.pm-add:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 /* --- points, tangents, labels --- */
 
 .an-main {
@@ -1219,23 +1276,13 @@ select {
   font-variant-numeric: tabular-nums;
 }
 
-.an-mark,
-.look-replay {
+.an-mark {
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--paper);
   cursor: pointer;
-}
-
-.look-replay {
-  height: 36px;
-  align-self: flex-start;
-}
-
-.look-replay[hidden] {
-  display: none;
 }
 
 .an-none {

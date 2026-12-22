@@ -1,6 +1,6 @@
 /**
- * The "+ Add" menu: one button for all the item lists of a panel group,
- * opening a list of what can be added, in named groups.
+ * The "+ Add" menu: one button for all the item lists of a dimension, sliders
+ * included, opening a list of what can be added, in named groups.
  *
  * Each item list registers an entry with the menu of its container
  * (item-list.ts); `mountAddMenu` puts the button where it should be. The menu
@@ -15,6 +15,8 @@ export interface AddEntry {
   example: string;
   /** What the list calls the item; marks the entry in the DOM. */
   noun: string;
+  /** Whether it can be added now, asked when the menu opens; left out, always. */
+  enabled?(): boolean;
   run(): void;
 }
 
@@ -38,10 +40,10 @@ export function addMenuFor(container: HTMLElement): AddMenu {
   return menu;
 }
 
-/** Appends the menu of `container`'s lists to it. Returns a function that removes it. */
-export function mountAddMenu(container: HTMLElement): () => void {
+/** Appends the menu of `container`'s lists to `host` (default: below the lists). Returns a function that removes it. */
+export function mountAddMenu(container: HTMLElement, host = container): () => void {
   const menu = addMenuFor(container);
-  container.append(menu.root);
+  host.append(menu.root);
   return () => menu.root.remove();
 }
 
@@ -70,9 +72,11 @@ function createAddMenu(doc: Document): AddMenu {
   root.append(button, popup);
 
   const groups = new Map<string, HTMLElement>();
-  const entries = () => [...popup.querySelectorAll<HTMLButtonElement>(".add-entry")];
+  const checks = new Map<HTMLButtonElement, () => boolean>();
+  const entries = () => [...popup.querySelectorAll<HTMLButtonElement>(".add-entry:not(:disabled)")];
 
   function open(last = false): void {
+    for (const [item, enabled] of checks) item.disabled = !enabled();
     popup.hidden = false;
     button.setAttribute("aria-expanded", "true");
     doc.addEventListener("pointerdown", onOutside);
@@ -154,10 +158,12 @@ function createAddMenu(doc: Document): AddMenu {
       close();
       entry.run();
     });
+    if (entry.enabled) checks.set(item, entry.enabled);
     const group = groupFor(entry.group);
     group.append(item);
     return () => {
       item.remove();
+      checks.delete(item);
       if (!group.querySelector(".add-entry")) {
         group.remove();
         groups.delete(entry.group);

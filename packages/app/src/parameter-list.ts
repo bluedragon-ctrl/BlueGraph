@@ -1,7 +1,7 @@
 /**
  * The parameter list: one row per parameter with its name, a slider, the
- * value and a play button that sweeps the slider to and fro, plus an "Add
- * slider" button. The app's texts call a parameter a slider; "parameter" is
+ * value and a play button that sweeps the slider to and fro, plus an entry in
+ * the "+ Add" menus (add-menu.ts). The app's texts call a parameter a slider; "parameter" is
  * its name in the scene and the MCP tools. Expressions of functions, points
  * and tangents may use the names (`a*x^2 + b`), so a slider redraws a whole
  * family of graphs.
@@ -12,6 +12,7 @@
  * scene through the store and shows the store's scene.
  */
 import { addItem, newParameter, nextParameterName, parameterNameProblem, removeItem, updateItem, type ItemPatch, type ParameterItem, type Scene } from "@bluegraph/core";
+import { addMenuFor, type AddMenu } from "./add-menu.js";
 import { blurOnEnter, el } from "./item-list.js";
 import { advanceParameter, type SweepState } from "./parameter-animation.js";
 import { openRowOf } from "./open-row.js";
@@ -37,6 +38,8 @@ const MAX_FRAME_MS = 100;
 export interface ParameterListOptions {
   /** Time for one sweep of a playing parameter (ms), asked for at every frame. */
   sweepMs?(): number;
+  /** The "+ Add" menus that offer a slider (default: the one of `container`). Sliders are in 2D and 3D, which have a menu each. */
+  addMenus?: readonly AddMenu[];
 }
 
 /** Builds the list into `container` and keeps it in sync with `store`. Returns a function that detaches it. */
@@ -46,18 +49,18 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
   const section = el(doc, "section", "parameters");
   section.setAttribute("aria-label", "Sliders");
   const list = el(doc, "ul", "pm-list");
-  const add = el(doc, "button", "fn-add pm-add");
-  add.type = "button";
-  add.textContent = "+ Add slider";
-  add.addEventListener("click", () => {
-    if (nextParameterName(store.scene) === null) return;
+  const menus = options.addMenus ?? [addMenuFor(container)];
+  const canAdd = () => nextParameterName(store.scene) !== null;
+  const add = () => {
+    if (!canAdd()) return;
     const item = newParameter(store.scene);
     store.set(addItem(store.scene, item));
     openRow.open(item.id);
     rows.get(item.id)?.li.scrollIntoView?.({ block: "nearest" });
     rows.get(item.id)?.slider.focus();
-  });
-  section.append(list, add);
+  };
+  const unregister = menus.map((menu) => menu.register({ group: "Sliders", label: "Slider", example: "a in y = a·x²", noun: "slider", enabled: canAdd, run: add }));
+  section.append(list);
   container.append(section);
 
   const openRow = openRowOf(store);
@@ -160,7 +163,7 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
       store.update((s) => removeItem(s, id), { notice: `Slider ${name} removed.` });
       const rest = items(store.scene);
       const next = rest[Math.min(index, rest.length - 1)];
-      (next ? rows.get(next.id)?.remove : add)?.focus();
+      (next ? rows.get(next.id)?.remove : menus.find((menu) => !menu.root.hidden)?.button)?.focus();
     });
 
     const toggle = el(doc, "button", "pm-toggle");
@@ -258,7 +261,6 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
       updateRow(row, item, index + 1);
       if (list.children[index] !== row.li) list.insertBefore(row.li, list.children[index] ?? null);
     });
-    add.disabled = nextParameterName(scene) === null;
     section.classList.toggle("is-empty", params.length === 0);
   }
 
@@ -272,6 +274,7 @@ export function mountParameterList(container: HTMLElement, store: SceneStore, op
   return () => {
     unsubscribe();
     unsubscribeOpen();
+    for (const remove of unregister) remove();
     if (frame !== 0) win.cancelAnimationFrame(frame);
     section.remove();
   };

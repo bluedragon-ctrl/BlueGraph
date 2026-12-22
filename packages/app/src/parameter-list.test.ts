@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { parseScene, type ParameterItem } from "@bluegraph/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { addMenuFor, mountAddMenu } from "./add-menu.js";
+import { chooseAdd } from "./add-menu.test-helper.js";
 import { mountParameterList } from "./parameter-list.js";
 import { SceneStore } from "./store.js";
 
@@ -35,20 +37,49 @@ describe("parameter list", () => {
   });
 
   it("calls parameters sliders in all its texts", () => {
+    mountAddMenu(container);
     const texts = [...container.querySelectorAll("*")].map((e) => `${e.getAttribute("aria-label") ?? ""} ${e.textContent}`).join(" ");
-    expect(texts).toContain("+ Add slider");
+    expect(texts).toContain("Slider");
     expect(texts).not.toMatch(/parameter/i);
   });
 
   it("adds parameters with the next letter and removes them", () => {
-    container.querySelector<HTMLButtonElement>(".pm-add")!.click();
+    chooseAdd(container, "slider");
     expect(params().map((p) => p.name)).toEqual(["a", "b"]);
     container.querySelectorAll<HTMLButtonElement>(".fn-remove")[0]!.click();
     expect(params().map((p) => p.name)).toEqual(["b"]);
   });
 
+  it("is in the menu of each dimension, and gives the focus to the one that shows", () => {
+    unmount();
+    const [flat, space] = [document.createElement("div"), document.createElement("div")];
+    const menus = [addMenuFor(flat), addMenuFor(space)];
+    mountAddMenu(flat, container);
+    mountAddMenu(space, container);
+    menus[0]!.root.hidden = true;
+    unmount = mountParameterList(container, store, { addMenus: menus });
+    for (const { root } of menus) root.querySelector<HTMLButtonElement>('[data-add="slider"]')!.click();
+    expect(params().map((p) => p.name)).toEqual(["a", "b", "c"]);
+    for (let i = 0; i < 3; i++) container.querySelector<HTMLButtonElement>(".fn-remove")!.click();
+    expect(document.activeElement).toBe(menus[1]!.button);
+  });
+
+  it("cannot be added when all letters are taken", () => {
+    const { root, button } = addMenuFor(container);
+    mountAddMenu(container);
+    const entry = root.querySelector<HTMLButtonElement>('[data-add="slider"]')!;
+    button.click();
+    expect(entry.disabled).toBe(false);
+    for (let i = 0; i < 30; i++) entry.click();
+    const count = params().length;
+    button.click();
+    expect(entry.disabled).toBe(true);
+    entry.click();
+    expect(params()).toHaveLength(count);
+  });
+
   it("renames, refusing bad or taken names", () => {
-    container.querySelector<HTMLButtonElement>(".pm-add")!.click();
+    chooseAdd(container, "slider");
     const names = container.querySelectorAll<HTMLInputElement>(".pm-name");
     names[1]!.value = "a";
     names[1]!.dispatchEvent(new Event("change"));

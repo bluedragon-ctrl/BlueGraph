@@ -113,7 +113,7 @@ describe("folding rows", () => {
     store.set(live.scene, { origin: "live" });
     expect(row("r2")).not.toBeNull();
     expect(open()).toEqual(["area"]);
-    $(".pm-add").click();
+    chooseAdd(container, "slider");
     expect(open()).toHaveLength(1);
     expect(row(open()[0]!).classList.contains("pm")).toBe(true);
   });
