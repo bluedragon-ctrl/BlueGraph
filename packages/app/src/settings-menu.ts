@@ -2,7 +2,7 @@
  * The settings menu: a "Settings" button that opens
  * the paper (plain or squared), the neatness slider (loose sketch …
  * ruler-precise), the speed of "being drawn" and the speed of playing
- * parameters.
+ * sliders.
  *
  * Paper and neatness are part of the scene; the speeds are viewing
  * choices of this browser. The menu opens in the flow of the panel, so the
@@ -98,7 +98,7 @@ export function mountSettingsMenu(container: HTMLElement, store: SceneStore, opt
 
   const draw = select("Drawing speed", "settings-draw-speed", SPEEDS, options.onDrawSpeedChange);
   draw.field.value = options.drawSpeed;
-  const sweep = select("Parameter speed", "settings-parameter-speed", SPEEDS, options.onParameterSpeedChange);
+  const sweep = select("Slider speed", "settings-parameter-speed", SPEEDS, options.onParameterSpeedChange);
   sweep.field.value = options.parameterSpeed;
 
   // Settings that only the pencil look uses.

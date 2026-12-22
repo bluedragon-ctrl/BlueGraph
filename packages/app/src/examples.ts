@@ -1,5 +1,5 @@
 /**
- * Ready-made graphs for teaching, loaded from the "Teaching graphs" menu
+ * Ready-made graphs for teaching, loaded from the "Examples…" menu
  * (examples-picker.ts). Each one is a plain scene, so the student can change
  * everything in it; `note` says what to try.
  */

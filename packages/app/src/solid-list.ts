@@ -100,7 +100,7 @@ function solidBody(doc: Document, edit: (patch: ItemPatch) => void) {
   labels.addEventListener("change", () => edit({ labels: labels.checked }));
   const labelsBox = el(doc, "label", "so-field");
   const labelsText = el(doc, "span", "range-dash");
-  labelsText.textContent = "letters";
+  labelsText.textContent = "Label corners";
   labelsBox.append(labels, labelsText);
   placeRow.append(labelsBox);
 
@@ -121,7 +121,7 @@ export function mountSolidList(container: HTMLElement, store: SceneStore): () =>
     label: "Solids",
     listClass: "an-list",
     rowClass: "fn an so",
-    add: { group: "Objects", label: "Solid" },
+    add: { group: "Objects", label: "Solid", example: "cube, cone, sphere" },
     noun: "solid",
     items: (scene: Scene) => scene.items.filter((i: Item): i is SolidItem => i.kind === "solid"),
     create: (scene) => newSolid(scene, { shape: "cube" }),
@@ -145,7 +145,7 @@ export function mountSolidList(container: HTMLElement, store: SceneStore): () =>
         show(body.place[key], item[key], span);
       }
       body.labels.checked = item.labels;
-      body.labels.setAttribute("aria-label", `Solid ${n}: letters at the corners`);
+      body.labels.setAttribute("aria-label", `Solid ${n}: label corners`);
       body.labels.parentElement!.hidden = item.shape === "sphere" || item.shape === "cylinder";
     },
   });

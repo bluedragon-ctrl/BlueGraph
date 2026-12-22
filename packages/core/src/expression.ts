@@ -466,7 +466,7 @@ export function parameterNameProblem(name: string): string | null {
   if (isParameterName(name)) return null;
   if (name === "x" || name === "y" || name === "z") return `"${name}" is an axis; choose another letter.`;
   if (name === "e") return `"e" is Euler's number; choose another letter.`;
-  return "A parameter is named with one letter, such as a, b or k.";
+  return "Use one letter as the name, such as a, b or k.";
 }
 
 /**

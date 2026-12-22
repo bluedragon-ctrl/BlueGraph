@@ -73,7 +73,7 @@ describe("shading list", () => {
     expect(byLabel<HTMLInputElement>("Shading 1: x from").value).toBe("0");
     expect(byLabel<HTMLInputElement>("Shading 1: x to").value).toBe("2");
     expect(byLabel<HTMLSelectElement>("Style of shading 1").value).toBe("crosshatch");
-    expect(byLabel<HTMLInputElement>("Tone of shading 1").value).toBe("0.8");
+    expect(byLabel<HTMLInputElement>("Darkness of shading 1").value).toBe("0.8");
     // The second row shows the inequality field only.
     expect(byLabel<HTMLInputElement>("Shading 2: inequality").value).toBe("y > 2x + 1");
     const groups = rows()[1]!.querySelectorAll<HTMLElement>(".rg-group");
@@ -91,7 +91,7 @@ describe("shading list", () => {
     expect(document.activeElement).toBe(byLabel("Shading 1: first graph"));
   });
 
-  it("edits the graphs, the style and the tone", () => {
+  it("edits the graphs, the style and the darkness", () => {
     mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
     const f = byLabel<HTMLInputElement>("Shading 1: first graph, expression");
     f.focus();
@@ -99,7 +99,7 @@ describe("shading list", () => {
     choose(byLabel<HTMLSelectElement>("Shading 1: second graph"), "expr");
     type(byLabel<HTMLInputElement>("Shading 1: second graph, expression"), "x + 2");
     choose(byLabel<HTMLSelectElement>("Style of shading 1"), "smudge");
-    type(byLabel<HTMLInputElement>("Tone of shading 1"), "0.3");
+    type(byLabel<HTMLInputElement>("Darkness of shading 1"), "0.3");
     expect(regions()[0]).toMatchObject({ f: "x^2", g: "x + 2", style: "smudge", tone: 0.3 });
     expect(byLabel("Shading 1: first graph, expression")).toBe(f);
   });
@@ -158,6 +158,12 @@ describe("shading list", () => {
     commit(from, "");
     commit(to, " ");
     expect("domain" in regions()[0]!).toBe(false);
+  });
+
+  it("is called an area between, without a second label saying so", () => {
+    mount(scene([{ id: "a", kind: "region", shape: "between", f: "x" }]));
+    expect(byLabel<HTMLSelectElement>("Kind of shading 1").selectedOptions[0]!.textContent).toBe("Area between");
+    expect([...container.querySelectorAll(".gp-prefix")].map((e) => e.textContent)).toEqual(["and"]);
   });
 
   it("switches between graphs and an inequality", () => {

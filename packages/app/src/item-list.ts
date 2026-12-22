@@ -25,8 +25,8 @@ export interface ItemListSpec<T extends DrawnItem, B extends RowBody> {
   label: string;
   listClass: string;
   rowClass: string;
-  /** Its entry in the "+ Add" menu: the group heading, the name and an example of its form. */
-  add: { group: string; label: string; example?: string | undefined };
+  /** Its entry in the "+ Add" menu: the group heading, the name and an example. */
+  add: { group: string; label: string; example: string };
   /** Names the item in accessible labels: "Show {noun} 2", "Remove {noun} 2". */
   noun: string;
   /** The items of this list, in scene order. */

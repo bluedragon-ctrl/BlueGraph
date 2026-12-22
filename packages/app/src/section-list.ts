@@ -2,7 +2,7 @@
  * The section lists of 3D graphs, one per kind of section (rows as in
  * item-list.ts):
  *
- * - plane cuts: the solid to cut, and the plane as an equation or through
+ * - cuts through solids: the solid to cut, and the plane as an equation or through
  *   three points (switching keeps the plane), with the section's shape and
  *   area;
  * - slices: the surface, x, y or z = the values (a list such as -2, 0, 2),
@@ -133,7 +133,7 @@ export function pointsOn(equation: string, params: Record<string, number>): Poin
   return null;
 }
 
-// --- plane cuts ---------------------------------------------------------------------
+// --- cuts through solids ---------------------------------------------------------------------
 
 /** The section of a cut as its row shows it: "hexagon, A ≈ 5.196", or a dash. */
 export function cutText(item: CutSection, scene: Scene): string {
@@ -165,27 +165,27 @@ function cutTextOf(item: CutSection, target: CutTarget, box: Box, params: Params
 export function mountCutList(container: HTMLElement, store: SceneStore): () => void {
   return mountItemList<CutSection, ReturnType<typeof body>>(container, store, {
     sectionClass: "cuts",
-    label: "Plane cuts",
+    label: "Cuts through solids",
     listClass: "an-list",
     rowClass: "fn an sc",
-    add: { group: "Sections", label: "Plane cut" },
-    noun: "plane cut",
+    add: { group: "Sections", label: "Cut through a solid", example: "x + y + z = 1" },
+    noun: "cut",
     items: (scene) => scene.items.filter((i: Item): i is CutSection => i.kind === "section" && i.shape === "cut"),
     create: (scene) => newSection(scene, { shape: "cut" }) as CutSection,
     build: (doc, id, edit) => body(doc, id, edit),
     update(b, item, n, li, scene) {
       fillTargets(b.of, scene, ["solid", "revolution"], item.of);
-      b.of.setAttribute("aria-label", `Plane cut ${n}: solid`);
+      b.of.setAttribute("aria-label", `Cut ${n}: solid`);
       b.mode.value = item.points ? "points" : "equation";
-      b.mode.setAttribute("aria-label", `Plane cut ${n}: plane given by`);
+      b.mode.setAttribute("aria-label", `Cut ${n}: plane given by`);
       b.equationBox.hidden = item.points !== undefined;
       b.pointsBox.hidden = item.points === undefined;
       setValue(b.equation, item.equation ?? "");
-      b.equation.setAttribute("aria-label", `Plane cut ${n}: plane`);
+      b.equation.setAttribute("aria-label", `Cut ${n}: plane`);
       b.current = item;
       b.points.forEach((row, i) =>
         row.forEach((input, k) => {
-          input.setAttribute("aria-label", `Plane cut ${n}: point ${i + 1} ${"xyz"[k]}`);
+          input.setAttribute("aria-label", `Cut ${n}: point ${i + 1} ${"xyz"[k]}`);
           if (item.points) show(input, item.points[i]![k]!, 1);
         }),
       );
@@ -281,7 +281,7 @@ export function mountSliceList(container: HTMLElement, store: SceneStore): () =>
     label: "Slices of surfaces",
     listClass: "an-list",
     rowClass: "fn an sl",
-    add: { group: "Sections", label: "Slice" },
+    add: { group: "Sections", label: "Slice of a surface", example: "z = 0, 1, 2" },
     noun: "slice",
     items: (scene) => scene.items.filter((i: Item): i is SliceSection => i.kind === "section" && i.shape === "slice"),
     create: (scene) => newSection(scene, { shape: "slice" }) as SliceSection,
@@ -333,7 +333,7 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
     label: "Conic sections",
     listClass: "an-list",
     rowClass: "fn an cs",
-    add: { group: "Sections", label: "Conic section" },
+    add: { group: "Sections", label: "Conic section", example: "ellipse, parabola" },
     noun: "conic section",
     items: (scene) => scene.items.filter((i: Item): i is ConicSection => i.kind === "section" && i.shape === "conic"),
     create: (scene) => newSection(scene, { shape: "conic", curve: "ellipse" }) as ConicSection,
@@ -367,7 +367,7 @@ export function mountConicList(container: HTMLElement, store: SceneStore): () =>
     const curve = el(doc, "select", "so-shape");
     const custom = el(doc, "option", "");
     custom.value = "";
-    custom.textContent = "tilt as set";
+    custom.textContent = "custom tilt";
     curve.append(custom);
     for (const c of CURVES) {
       const option = el(doc, "option", "");

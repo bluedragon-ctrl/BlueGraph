@@ -31,6 +31,8 @@ describe("add menu", () => {
     expect(button().getAttribute("aria-expanded")).toBe("false");
     expect([...popup().querySelectorAll("[role=group]")].map((g) => g.getAttribute("aria-label"))).toEqual(["Graphs", "Annotations"]);
     expect(entry("function").textContent).toBe("Functiony = f(x)");
+    expect(button().textContent).toBe("+ Add");
+    for (const e of popup().querySelectorAll(".add-entry")) expect(e.querySelector(".add-example")!.textContent).not.toBe("");
   });
 
   it("adds the chosen item, closes and focuses its row", () => {
