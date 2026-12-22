@@ -3,7 +3,7 @@ import { addItem, newRegion, newSolid, parseScene, updateItem, type Scene, type 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chooseAdd } from "./add-menu.test-helper.js";
 import { mountPointList } from "./annotation-lists.js";
-import { exampleScene } from "./example.js";
+import { wavesScene } from "./waves-scene.test-helper.js";
 import { mountExamplesPicker } from "./examples-picker.js";
 import { mountFunctionList } from "./function-list.js";
 import { mountMissingParameters } from "./missing-parameter.js";
@@ -52,7 +52,7 @@ afterEach(() => {
 
 describe("folding rows", () => {
   it("start folded, with a summary; one row is open at a time", () => {
-    mount(scene({ ...exampleScene(), items: [...exampleScene().items, { id: "a", kind: "parameter", name: "a" }] }));
+    mount(scene({ ...wavesScene(), items: [...wavesScene().items, { id: "a", kind: "parameter", name: "a" }] }));
     expect(open()).toEqual([]);
     expect(toggle("area").textContent!.replaceAll("\u00a0", " ")).toBe("Shadingsine to x-axis, 0 ≤ x ≤ 3.142");
     expect(fields("area").hidden).toBe(true);
@@ -69,7 +69,7 @@ describe("folding rows", () => {
   });
 
   it("a function always shows its expression and opens with the focus, not with its dot", () => {
-    mount(exampleScene());
+    mount(wavesScene());
     row("sine").querySelector<HTMLInputElement>(".fn-visible")!.click();
     expect(open()).toEqual([]);
     expect(fields("sine").hidden).toBe(false);
@@ -79,7 +79,7 @@ describe("folding rows", () => {
   });
 
   it("waits for the pointer to be released before it moves rows", async () => {
-    mount(exampleScene());
+    mount(wavesScene());
     toggle("area").click();
     const field = row("sine").querySelector<HTMLInputElement>(".fn-expr")!;
     field.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
@@ -91,7 +91,7 @@ describe("folding rows", () => {
   });
 
   it("is no undo step and no change of the scene", () => {
-    mount(exampleScene());
+    mount(wavesScene());
     const before = store.scene;
     toggle("area").click();
     expect(store.scene).toBe(before);
@@ -99,7 +99,7 @@ describe("folding rows", () => {
   });
 
   it("what the student adds opens; what comes in another way stays folded and leaves the open row alone", () => {
-    mount(exampleScene());
+    mount(wavesScene());
     chooseAdd(container, "shading");
     expect(open()).toEqual(["r1"]);
     store.undo();
@@ -119,7 +119,7 @@ describe("folding rows", () => {
   });
 
   it("closes with its item, and when an example replaces the graph", () => {
-    mount(exampleScene());
+    mount(wavesScene());
     toggle("area").click();
     row("area").querySelector<HTMLButtonElement>(".fn-remove")!.click();
     expect(open()).toEqual([]);
@@ -132,7 +132,7 @@ describe("folding rows", () => {
   });
 
   it("stays open when its function is renamed", () => {
-    mount(exampleScene());
+    mount(wavesScene());
     const name = row("sine").querySelector<HTMLInputElement>(".fn-name")!;
     name.focus();
     change(name, "wave");
@@ -140,7 +140,7 @@ describe("folding rows", () => {
   });
 
   it("moves the focus to the title when the row with the focus folds", () => {
-    mount(exampleScene());
+    mount(wavesScene());
     toggle("area").click();
     fields("area").querySelector("select")!.focus();
     toggle("area").click();

@@ -26,6 +26,8 @@ export interface AddMenu {
   readonly button: HTMLButtonElement;
   /** Adds an entry at the end of its group. Returns a function that removes it. */
   register(entry: AddEntry): () => void;
+  /** Adds what the entry of `noun` adds, as if it were chosen in the menu. */
+  run(noun: string): void;
 }
 
 const menus = new WeakMap<HTMLElement, AddMenu>();
@@ -171,5 +173,9 @@ function createAddMenu(doc: Document): AddMenu {
     };
   }
 
-  return { root, button, register };
+  function run(noun: string): void {
+    popup.querySelector<HTMLButtonElement>(`[data-add="${noun}"]`)?.click();
+  }
+
+  return { root, button, register, run };
 }

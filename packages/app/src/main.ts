@@ -24,6 +24,7 @@ import { mountSettingsMenu } from "./settings-menu.js";
 import { DRAW_MS, SWEEP_MS, type Speed } from "./speeds.js";
 import { mountRegionList } from "./region-list.js";
 import { startPencilWorker } from "./pencil-client.js";
+import { mountStartHint } from "./start-hint.js";
 import { SceneStore } from "./store.js";
 import { APP_TITLE } from "./title.js";
 import { mountUndoNotice } from "./undo-notice.js";
@@ -86,6 +87,18 @@ mountAddMenu(space, start);
 mountExamplesPicker(start, store, { onLoadFlat: () => graph.fitView(store.scene.view) });
 mountParameterList(panel, store, { sweepMs: () => SWEEP_MS[parameterSpeed], addMenus });
 panel.append(flat, space);
+mountStartHint(graphArea, store, {
+  onType: (dimension) => (dimension === "3d" ? addMenus[1].run("surface") : addMenus[0].run("function")),
+  onExamples: () => {
+    const select = start.querySelector<HTMLSelectElement>(".examples-select")!;
+    select.focus();
+    try {
+      select.showPicker();
+    } catch {
+      // An older browser: the focus shows where the examples are.
+    }
+  },
+});
 // The "View" panel, below the lists: the ranges of each dimension.
 const view = mountViewPanel(panel);
 mountViewRanges(view.flat, store, { onEqualScale: (v) => graph.fitView(v) });
