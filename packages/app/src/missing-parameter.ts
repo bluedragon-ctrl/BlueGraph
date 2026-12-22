@@ -2,9 +2,11 @@
  * The "+ Add slider k" buttons of error lines (error-line.ts): one click
  * handler for the whole panel adds the parameter the expression is missing,
  * writes the multiplication the student meant ("ksin(x)" → "k*sin(x)"), and
- * gives the keyboard focus back to the field the error was about.
+ * gives the keyboard focus back to the field the error was about (in a folded
+ * row, which it opens).
  */
 import { addItem, newParameter, sceneParams } from "@bluegraph/core";
+import { openRowOf } from "./open-row.js";
 import type { SceneStore } from "./store.js";
 
 /** Handles the buttons inside `container`. Returns a function that detaches it. */
@@ -26,6 +28,8 @@ export function mountMissingParameters(container: HTMLElement, store: SceneStore
       (token !== undefined ? texts.find((e) => e.value.slice(start, start + token.length) === token) : undefined) ??
       texts.find((e) => e.value.includes(name)) ??
       fields[0];
+    const id = field?.closest<HTMLElement>("li[data-id]")?.dataset.id;
+    if (id !== undefined) openRowOf(store).open(id);
     // The slider and the corrected text are one step for undo.
     store.step(() => {
       if (!(name in sceneParams(store.scene))) store.update((s) => addItem(s, newParameter(s, { name })));

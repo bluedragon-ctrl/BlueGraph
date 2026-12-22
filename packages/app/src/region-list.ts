@@ -1,8 +1,8 @@
 /**
  * The shading list: one row per shaded region, added from the "+ Add" menu.
  *
- * A row has show/hide, colour, the kind of region and its fields, the
- * shading style and darkness (its tone), and a remove button:
+ * Its fields are the kind of region and its graphs, the x-range, and the
+ * shading style and darkness (its tone):
  *
  * - "Area between": each graph is one of the scene's functions (picked
  *   from a list, so the shading follows it), a typed expression, or (the
@@ -19,6 +19,7 @@ import { newRegion, setRegionShape, type Item, type ItemPatch, type RegionItem, 
 import { fillErrorLine, firstError } from "./error-line.js";
 import { fillGraphPicker, graphPicker, graphsKey, type GraphPicker, type GraphSlot } from "./graph-picker.js";
 import { blurOnEnter, el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
+import { regionSummary } from "./summaries.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
 
@@ -35,6 +36,7 @@ const STYLES: { value: ShadingStyle; label: string }[] = [
 
 interface Body {
   readonly main: HTMLElement;
+  readonly notes: readonly HTMLElement[];
   readonly focus: HTMLElement;
   readonly shape: HTMLSelectElement;
   readonly between: HTMLElement;
@@ -60,6 +62,7 @@ export function mountRegionList(container: HTMLElement, store: SceneStore): () =
     rowClass: "fn rg",
     add: { group: "Annotations", label: "Shading", example: "area under a curve" },
     noun: "shading",
+    fold: { title: "Shading", summary: regionSummary },
     items: (scene) => scene.items.filter((i: Item): i is RegionItem => i.kind === "region"),
     create: (scene) => newRegion(scene),
     build: (doc, id, edit) => buildBody(doc, id, edit, (shape) => store.update((s) => setRegionShape(s, id, shape)), store),
@@ -110,6 +113,7 @@ function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, 
     if (reversed) return;
     edit({ domain: lo === undefined && hi === undefined ? null : { ...(lo !== undefined ? { min: lo } : {}), ...(hi !== undefined ? { max: hi } : {}) } });
   };
+  // On one line: x from … to …
   const range = el(doc, "div", "rg-range");
   const from = el(doc, "span", "range-dash");
   from.textContent = "x from";
@@ -139,8 +143,8 @@ function buildBody(doc: Document, id: string, edit: (patch: ItemPatch) => void, 
   look.append(style, toneLabel);
 
   const main = el(doc, "div", "fn-main rg-main");
-  main.append(shape, between, inequalityGroup, error, range, rangeError, look);
-  return { main, focus: graphs.f.select, shape, between, inequalityGroup, graphs, inequality, min, max, rangeError, error, style, tone, checked: null };
+  main.append(shape, between, inequalityGroup, range, look);
+  return { main, notes: [error, rangeError], focus: graphs.f.select, shape, between, inequalityGroup, graphs, inequality, min, max, rangeError, error, style, tone, checked: null };
 }
 
 function updateBody(body: Body, item: RegionItem, n: number, li: HTMLLIElement, scene: Scene): void {

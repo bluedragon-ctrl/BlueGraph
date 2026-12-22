@@ -142,13 +142,28 @@ export function mountKeypad(container: HTMLElement): () => void {
     pad.hidden = true;
   }
 
+  // Without the keypad the panel may be shorter and move. While a button is held
+  // down that would take the thing being clicked from under the pointer, so the
+  // keypad then goes after the click.
+  let pressed = false;
+  const onPointerDown = () => (pressed = true);
+  const onPointerEnd = () => {
+    setTimeout(() => {
+      pressed = false;
+      if (field && doc.activeElement !== field) hide();
+    });
+  };
+  doc.addEventListener("pointerdown", onPointerDown, true);
+  doc.addEventListener("pointerup", onPointerEnd, true);
+  doc.addEventListener("pointercancel", onPointerEnd, true);
+
   const onFocusIn = (e: FocusEvent) => {
     const target = e.target;
     if (target instanceof HTMLInputElement && target.matches(FIELD)) {
       field = target;
       pad.hidden = false;
       reveal();
-    } else if (!pad.contains(target as Node)) {
+    } else if (!pad.contains(target as Node) && !pressed) {
       hide();
     }
   };
@@ -156,7 +171,7 @@ export function mountKeypad(container: HTMLElement): () => void {
     const next = e.relatedTarget as Node | null;
     if (next && pad.contains(next)) return;
     if (next instanceof HTMLInputElement && next.matches(FIELD) && container.contains(next)) return;
-    hide();
+    if (!pressed) hide();
   };
   container.addEventListener("focusin", onFocusIn);
   container.addEventListener("focusout", onFocusOut);
@@ -166,6 +181,9 @@ export function mountKeypad(container: HTMLElement): () => void {
 
   return () => {
     resize.disconnect();
+    doc.removeEventListener("pointerdown", onPointerDown, true);
+    doc.removeEventListener("pointerup", onPointerEnd, true);
+    doc.removeEventListener("pointercancel", onPointerEnd, true);
     container.removeEventListener("focusin", onFocusIn);
     container.removeEventListener("focusout", onFocusOut);
     pad.remove();

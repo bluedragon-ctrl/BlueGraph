@@ -91,6 +91,19 @@ describe("mountKeypad", () => {
     expect(pad().hidden).toBe(true);
   });
 
+  it("stays until the pointer is released, so a click elsewhere in the panel is not lost", async () => {
+    const input = field();
+    const other = document.createElement("button");
+    container.append(other);
+    input.focus();
+    other.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+    other.focus();
+    expect(pad().hidden).toBe(false);
+    other.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+    await new Promise((r) => setTimeout(r));
+    expect(pad().hidden).toBe(true);
+  });
+
   it("types into the focused field without taking the focus", () => {
     const first = field();
     const second = field();

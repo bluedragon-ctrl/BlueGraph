@@ -6,6 +6,7 @@
 import { newImplicit, newParametric, newPolar, type ImplicitItem, type Item, type ParametricItem, type PolarItem } from "@bluegraph/core";
 import { checkRow, setValue } from "./annotation-lists.js";
 import { el, errorLine, expressionInput, mountItemList, prefixedField } from "./item-list.js";
+import { parametricSummary, polarSummary } from "./summaries.js";
 import type { SceneStore } from "./store.js";
 
 type Edit = (patch: Record<string, string>) => void;
@@ -55,6 +56,7 @@ export function mountParametricList(container: HTMLElement, store: SceneStore): 
     rowClass: "fn an",
     add: { group: "Graphs", label: "Parametric", example: "x(t), y(t)" },
     noun: "parametric curve",
+    fold: { title: "Parametric", summary: parametricSummary },
     items: (scene) => scene.items.filter((i: Item): i is ParametricItem => i.kind === "parametric"),
     create: (scene) => newParametric(scene),
     build: (doc, id, edit) => body(doc, id, edit),
@@ -75,8 +77,8 @@ export function mountParametricList(container: HTMLElement, store: SceneStore): 
     for (const i of [x, y]) i.setAttribute("aria-describedby", error.id);
     const { tMin, tMax, row } = rangeFields(doc, "t", edit, error);
     const main = el(doc, "div", "fn-main an-main");
-    main.append(prefixedField(doc, "x(t) =", x), prefixedField(doc, "y(t) =", y), row, error);
-    return { main, focus: x, x, y, tMin, tMax, error, fields: { x, y, tMin, tMax } as Record<string, HTMLInputElement>, checked: null as string | null };
+    main.append(prefixedField(doc, "x(t) =", x), prefixedField(doc, "y(t) =", y), row);
+    return { main, notes: [error], focus: x, x, y, tMin, tMax, error, fields: { x, y, tMin, tMax } as Record<string, HTMLInputElement>, checked: null as string | null };
   }
 }
 
@@ -88,6 +90,7 @@ export function mountPolarList(container: HTMLElement, store: SceneStore): () =>
     rowClass: "fn an",
     add: { group: "Graphs", label: "Polar", example: "r = f(θ)" },
     noun: "polar curve",
+    fold: { title: "Polar", summary: polarSummary },
     items: (scene) => scene.items.filter((i: Item): i is PolarItem => i.kind === "polar"),
     create: (scene) => newPolar(scene),
     build: (doc, id, edit) => body(doc, id, edit),
@@ -106,7 +109,7 @@ export function mountPolarList(container: HTMLElement, store: SceneStore): () =>
     r.setAttribute("aria-describedby", error.id);
     const { tMin, tMax, row } = rangeFields(doc, "θ", edit, error);
     const main = el(doc, "div", "fn-main an-main");
-    main.append(prefixedField(doc, "r =", r), row, error);
-    return { main, focus: r, r, tMin, tMax, error, fields: { r, tMin, tMax } as Record<string, HTMLInputElement>, checked: null as string | null };
+    main.append(prefixedField(doc, "r =", r), row);
+    return { main, notes: [error], focus: r, r, tMin, tMax, error, fields: { r, tMin, tMax } as Record<string, HTMLInputElement>, checked: null as string | null };
   }
 }

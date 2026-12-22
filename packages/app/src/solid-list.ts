@@ -6,7 +6,8 @@
  */
 import { SOLID_SHAPES, newSolid, solidSpec, type Item, type ItemPatch, type Scene, type SolidItem, type SolidShape } from "@bluegraph/core";
 import { cleanStyleField } from "./clean-style.js";
-import { blurOnEnter, el, mountItemList } from "./item-list.js";
+import { blurOnEnter, el, fieldGroup, mountItemList, NOT_A_NUMBER } from "./item-list.js";
+import { solidSummary } from "./summaries.js";
 import type { SceneStore } from "./store.js";
 import { formatRangeValue, parseRangeValue } from "./view-ranges.js";
 
@@ -43,7 +44,7 @@ export function numberInput(doc: Document, label: string, onValue: (value: numbe
   input.setAttribute("aria-label", label);
   input.addEventListener("change", () => {
     const n = parseRangeValue(input.value);
-    const problem = n === null ? "not a number" : onValue(n);
+    const problem = n === null ? NOT_A_NUMBER : onValue(n);
     input.setAttribute("aria-invalid", String(problem !== null));
     input.title = problem ?? "";
   });
@@ -84,9 +85,6 @@ function solidBody(doc: Document, edit: (patch: ItemPatch) => void) {
 
   const place = {} as Record<PlaceKey, HTMLInputElement>;
   const placeRow = el(doc, "div", "an-at so-place");
-  const at = el(doc, "span", "range-dash");
-  at.textContent = "base at";
-  placeRow.append(at);
   for (const key of ["x", "y", "z"] as const) {
     place[key] = numberInput(doc, "", (n) => {
       edit({ [key]: n });
@@ -102,11 +100,10 @@ function solidBody(doc: Document, edit: (patch: ItemPatch) => void) {
   const labelsText = el(doc, "span", "range-dash");
   labelsText.textContent = "Label corners";
   labelsBox.append(labels, labelsText);
-  placeRow.append(labelsBox);
 
   const main = el(doc, "div", "fn-main an-main");
   const style = cleanStyleField(doc, (clean) => edit({ clean }));
-  main.append(shape, sizeRow, placeRow, style.box);
+  main.append(fieldGroup(doc, "Shape", shape, labelsBox), fieldGroup(doc, "Size", sizeRow), fieldGroup(doc, "Base at", placeRow), style.box);
   return { main, focus: shape, shape, sizes, place, labels, style };
 }
 
@@ -123,6 +120,7 @@ export function mountSolidList(container: HTMLElement, store: SceneStore): () =>
     rowClass: "fn an so",
     add: { group: "Objects", label: "Solid", example: "cube, cone, sphere" },
     noun: "solid",
+    fold: { title: "Solid", summary: solidSummary },
     items: (scene: Scene) => scene.items.filter((i: Item): i is SolidItem => i.kind === "solid"),
     create: (scene) => newSolid(scene, { shape: "cube" }),
     build: (doc, _id, edit) => solidBody(doc, edit),
