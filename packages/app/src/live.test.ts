@@ -1,4 +1,4 @@
-import { createScene } from "@bluegraph/core";
+import { addItem, createScene, newFunction, type Scene } from "@bluegraph/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { connectLive } from "./live.js";
 import { setView } from "./scene-edit.js";
@@ -69,5 +69,67 @@ describe("connectLive", () => {
 
     stop!();
     expect(source.closed).toBe(true);
+  });
+
+  describe("with undo and a saved graph", () => {
+    const withItem = (expr: string) => addItem(createScene(), newFunction(createScene(), { expr }));
+    async function connect(server: Scene, local: Scene, saved: boolean) {
+      vi.useFakeTimers();
+      const source = new FakeSource();
+      const puts: Scene[] = [];
+      const fake = vi.fn(async (_url: string, init?: RequestInit) => {
+        if (init?.method === "PUT") puts.push(JSON.parse(init.body as string));
+        return json({ scene: server });
+      });
+      const store = new SceneStore(local);
+      await connectLive(store, { fetch: fake as unknown as typeof fetch, eventSource: () => source as unknown as EventSource, delay: 50, saved });
+      return { store, source, puts };
+    }
+
+    it("undoing Claude's edit is sent to the server, also back to a scene that came from it", async () => {
+      const { store, source, puts } = await connect(withItem("x"), createScene(), false);
+      expect(store.canUndo).toBe(false); // the start scene is nothing to go back to
+      source.push({ scene: withItem("x"), source: null });
+      expect(store.canUndo).toBe(false); // the stream repeats the scene first
+      source.push({ scene: withItem("x^2"), source: null });
+      const claude = store.scene;
+      store.update((s) => setView(s, { xMin: 0, xMax: 2, yMin: 0, yMax: 2 }));
+      await vi.advanceTimersByTimeAsync(100);
+      store.undo();
+      expect(store.scene).toBe(claude);
+      await vi.advanceTimersByTimeAsync(100);
+      expect(puts).toHaveLength(2);
+      expect(puts[1]).toEqual(claude);
+      store.undo();
+      await vi.advanceTimersByTimeAsync(100);
+      expect(puts[2]).toEqual(withItem("x"));
+    });
+
+    it("keeps the saved graph and sends it when the server's is empty, also after a new server started", async () => {
+      const mine = withItem("x");
+      const { store, source, puts } = await connect(createScene(), mine, true);
+      expect(store.scene).toBe(mine);
+      expect(puts).toEqual([mine]);
+      source.push({ scene: mine, source: null });
+      expect(store.canUndo).toBe(false);
+      source.onopen!();
+      source.push({ scene: createScene(), source: null });
+      expect(store.scene).toBe(mine);
+      expect(puts).toEqual([mine, mine]);
+      // But Claude may clear the graph.
+      source.push({ scene: createScene(), source: null });
+      expect(store.scene.items).toHaveLength(0);
+      store.undo();
+      expect(store.scene).toBe(mine);
+    });
+
+    it("shows the server's graph instead of the saved one, which undo brings back", async () => {
+      const mine = withItem("x");
+      const { store, puts } = await connect(withItem("x^2"), mine, true);
+      expect(store.scene).toEqual(withItem("x^2"));
+      expect(puts).toEqual([]);
+      store.undo();
+      expect(store.scene).toBe(mine);
+    });
   });
 });

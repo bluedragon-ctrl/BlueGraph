@@ -39,11 +39,17 @@ export interface GraphOptions {
   look?: Look;
   /** Quiet time before the pencil picture is started, in ms (default 250). */
   pencilDelay?: number;
+  /** The canvas size the first view was made for (a saved graph); without it the view gets equal scales. */
+  viewSize?: { width: number; height: number } | null;
 }
 
 export interface GraphHandle {
   /** Sets the view to `view` widened to equal scale on both axes at the current canvas size. */
   fitView(view: View): void;
+  /** After undo or redo: adapts a view that was made at another canvas size, keeping its scale. */
+  refitView(): void;
+  /** The size of the canvas; null before it has one. */
+  size(): { width: number; height: number } | null;
   readonly look: Look;
   setLook(look: Look): void;
   /**
@@ -105,6 +111,9 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     if (state !== "drawing") overlay.classList.remove("is-replaying");
   }
 
+  /** The canvas size each view was made for. */
+  const viewSizes = new WeakMap<View, readonly [number, number]>();
+
   /** Whether the pencil picture is wanted: the pencil look, a worker and a size. */
   function pencilWanted(): boolean {
     return look === "pencil" && pencil !== null && width > 0 && height > 0;
@@ -114,6 +123,7 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
   function changed(): void {
     // Sees every scene, so it knows the last error-free version of each item.
     shown();
+    if (width > 0 && height > 0 && !viewSizes.has(store.scene.view)) viewSizes.set(store.scene.view, [width, height]);
     version++;
     schedule();
     showCoords();
@@ -208,16 +218,18 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     const w = container.clientWidth;
     const h = container.clientHeight;
     if (w === width && h === height) return;
-    const [w0, h0] = [width, height];
+    const first = width === 0 || height === 0 ? options.viewSize : null;
+    const [w0, h0] = first ? [first.width, first.height] : [width, height];
     [width, height] = [w, h];
     for (const c of [canvas, overlay]) {
       c.style.width = `${w}px`;
       c.style.height = `${h}px`;
     }
     const before = store.scene;
-    if (w > 0 && h > 0) {
+    // A saved view that was made at this very size stays exactly as it is.
+    if (w > 0 && h > 0 && (w !== w0 || h !== h0)) {
       const view = before.view;
-      store.update((s) => setView(s, w0 > 0 && h0 > 0 ? resizeView(view, w0, h0, w, h) : equalAspectView(view, w, h)));
+      store.update((s) => setView(s, w0 > 0 && h0 > 0 ? resizeView(view, w0, h0, w, h) : equalAspectView(view, w, h)), { origin: "fit", join: true });
     }
     // A new view has already called changed() through the store.
     if (store.scene === before) changed();
@@ -346,6 +358,12 @@ export function mountGraph(container: HTMLElement, store: SceneStore, options: G
     fitView(view) {
       if (width > 0 && height > 0) store.update((s) => setView(s, equalAspectView(view, width, height)));
     },
+    refitView() {
+      const { view } = store.scene;
+      const [w, h] = viewSizes.get(view) ?? [width, height];
+      if (width > 0 && height > 0 && (w !== width || h !== height)) store.update((s) => setView(s, resizeView(view, w, h, width, height)), { origin: "fit", join: true });
+    },
+    size: () => (width > 0 && height > 0 ? { width, height } : null),
     replay,
     get look() {
       return look;

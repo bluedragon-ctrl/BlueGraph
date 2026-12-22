@@ -3,7 +3,7 @@
  * grouped by topic. Choosing one replaces the graph and shows what to try.
  */
 import { EXAMPLES, exampleToScene } from "./examples.js";
-import type { SceneStore } from "./store.js";
+import type { SceneStore, Step } from "./store.js";
 
 export interface ExamplesPickerOptions {
   /** Called after a 2D example is loaded, so its view can be fitted to the screen. */
@@ -46,21 +46,29 @@ export function mountExamplesPicker(container: HTMLElement, store: SceneStore, o
   container.append(root);
 
   let loading = false;
+  /** The step that loaded the graph the note is about. */
+  let loaded: Step | null = null;
+  let noteDimension = store.scene.dimension;
   select.addEventListener("change", () => {
     const example = EXAMPLES.find((e) => e.id === select.value);
     // Back to the placeholder, so the same graph can be chosen again to start it over.
     select.value = "";
     if (!example) return;
     loading = true;
-    store.set(exampleToScene(example, store.scene));
-    if (store.scene.dimension === "2d") options.onLoadFlat();
+    store.step(() => {
+      store.set(exampleToScene(example, store.scene), { notice: `“${example.title}” loaded.` });
+      if (store.scene.dimension === "2d") options.onLoadFlat();
+    });
     loading = false;
+    noteDimension = store.scene.dimension;
     note.textContent = `${example.title}. ${example.note}`;
     note.hidden = false;
   });
-  // The note belongs to the dimension it was loaded in.
-  const unsubscribe = store.subscribe((scene, previous) => {
-    if (!loading && scene.dimension !== previous.dimension) note.hidden = true;
+  // The note belongs to the dimension it was loaded in, and goes when the loading is undone.
+  const unsubscribe = store.subscribe((scene, previous, { origin, step }) => {
+    if (loading) loaded = step;
+    else if (origin === "undo" || origin === "redo") note.hidden = loaded === null || !store.hasStep(loaded) || scene.dimension !== noteDimension;
+    else if (scene.dimension !== previous.dimension) note.hidden = true;
   });
   return () => {
     unsubscribe();
